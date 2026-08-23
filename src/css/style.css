@@ -1,0 +1,67 @@
+@import url('https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,200..900;1,200..900&display=swap');
+
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+@theme static {
+  --font-sans: 'Crimson Pro', serif;
+
+  --color-squash-blossom: #FAC364;
+  --color-black-pearl: #161C21;
+  --color-elusive-blue: #D2DAE2;
+  --color-oil: #8C754C;
+}
+
+:root {
+  --ui-container: 1048px;
+  --ui-header-height: 4.5rem;
+}
+
+.dark {
+  --ui-primary: #FAC364;
+  --ui-text: #FAC364;
+  --ui-secondary: #161C21;
+}
+
+.light {
+  --ui-primary: #161C21;
+  --ui-text: #161C21;
+  --ui-secondary: #FAC364;
+}
+
+html, body, #app {
+  /* height: 100%; */
+}
+
+.light body {
+  background-color: #FAC364;
+}
+
+.dark body {
+  background-color: #161C21;
+}
+
+/* RESETS */
+/* Hide number input spinner arrows */
+/* input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -webkit-appearance: textfield;
+  -moz-appearance: textfield;
+  appearance: textfield;
+} */
+
+/* Hide date input arrows */
+/* input[type="date"]::-webkit-calendar-picker-indicator {
+  display: none;
+}
+
+input[type="date"]::-webkit-inner-spin-button,
+input[type="date"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+} */
