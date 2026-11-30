@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { fetchProfile, fetchTweets } from '@/api/twitter'
@@ -12,6 +12,35 @@ const store = useGeneralStore()
 const username = computed(() => String(route.params.username ?? ''))
 const profile = computed(() => store.profileFor(username.value))
 const tweets = computed(() => store.tweetsFor(username.value) ?? [])
+const failure = computed(() => store.failureFor(username.value))
+
+/**
+ * What the page shows, worked out from what the store holds for this handle:
+ *
+ *   loading    the profile or its first page of tweets is still on its way
+ *   ready      both are here. A protected account's tweets can't be read,
+ *              so for one of those the profile is enough.
+ *   not-found  there is no such account
+ *   failed     the lookup went wrong some other way
+ *
+ * Being derived, it can't be set by a lookup still running for a profile
+ * that has since been left.
+ */
+const status = computed(() => {
+  if (failure.value) return failure.value === 'not-found' ? 'not-found' : 'failed'
+  if (!profile.value) return 'loading'
+  if (!profile.value.isProtected && !store.tweetsFor(username.value)) return 'loading'
+
+  return 'ready'
+})
+
+/** Stands where the tweets would be when there are none to show. */
+const feedNote = computed(() => {
+  if (profile.value?.isProtected) return 'These tweets are protected'
+  if (!tweets.value.length) return 'No tweets yet'
+
+  return ''
+})
 
 const stats = computed(() => [
   { label: 'Following', value: compactNumber(profile.value?.following) },
@@ -19,28 +48,46 @@ const stats = computed(() => [
   { label: 'Tweets', value: compactNumber(profile.value?.tweets) },
 ])
 
+// Handles with a lookup out, so arriving twice doesn't ask twice.
+const inFlight = new Set()
+
 /** Arriving from the form the profile is already cached; a direct load or a
  *  refresh has to fetch it. Either way it only ever costs one lookup.
  *  The timeline is asked for by account id, so it waits for the profile. */
 async function load(handle) {
   if (!handle) return
 
+  const key = handle.toLowerCase()
+  if (inFlight.has(key)) return
+
+  inFlight.add(key)
+
   try {
-    let profile = store.profileFor(handle)
+    let account = store.profileFor(handle)
 
-    if (!profile) {
-      profile = await fetchProfile(handle)
-      store.setProfile(profile)
+    if (!account) {
+      account = await fetchProfile(handle)
+      store.setProfile(account)
     }
 
-    if (!store.tweetsFor(handle)) {
-      store.setTimeline(handle, await fetchTweets(profile.id))
+    if (!account.isProtected && !store.tweetsFor(handle)) {
+      store.setTimeline(handle, await fetchTweets(account.id))
     }
-  } catch {
-    // No designed surface for a failed load yet.
+  } catch (error) {
+    store.setFailure(handle, error?.code)
+  } finally {
+    inFlight.delete(key)
   }
+}
 
-  recheckEnd()
+// Whenever this handle is missing something and nothing has failed, go and
+// get it: on arrival, on moving to another profile, and after "Try again".
+watch([username, status], ([handle, now]) => {
+  if (now === 'loading') load(handle)
+}, { immediate: true })
+
+function tryAgain() {
+  store.clearFailure(username.value)
 }
 
 /*
@@ -51,6 +98,9 @@ async function load(handle) {
 const scroller = ref(null)
 const sentinel = ref(null)
 const loadingMore = ref(false)
+// Set when a page fails to arrive. Paging then waits for "Try again" rather
+// than asking again on every scroll.
+const loadMoreFailed = ref(false)
 let endWatcher = null
 
 async function loadMore() {
@@ -58,23 +108,26 @@ async function loadMore() {
   const cursor = store.nextCursorFor(handle)
   const userId = store.profileFor(handle)?.id
 
-  if (!cursor || !userId || loadingMore.value) return
+  if (!cursor || !userId || loadingMore.value || loadMoreFailed.value) return
 
   loadingMore.value = true
 
   try {
     store.appendTimeline(handle, await fetchTweets(userId, { cursor }))
   } catch {
-    // Nothing designed for this yet either. Deliberately no recheck: the
-    // observer then only fires again once the sentinel leaves reach and
-    // comes back, so a failure that persists (say, a rate limit) costs one
-    // request per scroll rather than a request loop.
+    // Only if the reader is still on the profile it was for.
+    if (handle === username.value) loadMoreFailed.value = true
     return
   } finally {
     loadingMore.value = false
   }
 
   recheckEnd()
+}
+
+function tryMoreAgain() {
+  loadMoreFailed.value = false
+  loadMore()
 }
 
 /**
@@ -90,17 +143,23 @@ async function recheckEnd() {
   endWatcher.observe(sentinel.value)
 }
 
-onMounted(() => {
+// The feed column only exists while the page is ready, and is built anew
+// each time it comes back, so the observer is set up around whichever one is
+// on the page.
+watch([scroller, sentinel], ([root, target]) => {
+  endWatcher?.disconnect()
+  endWatcher = null
+
+  if (!root || !target) return
+
   endWatcher = new IntersectionObserver(
     ([entry]) => { if (entry.isIntersecting) loadMore() },
     // Start a screen or so early, so the next page is usually there before
     // the reader reaches the bottom.
-    { root: scroller.value, rootMargin: '600px 0px' }
+    { root, rootMargin: '600px 0px' }
   )
-  endWatcher.observe(sentinel.value)
-
-  load(username.value)
-})
+  endWatcher.observe(target)
+}, { flush: 'post' })
 
 onBeforeUnmount(() => endWatcher?.disconnect())
 
@@ -111,12 +170,13 @@ const bannerFailed = ref(false)
 // belonged to the last profile is cleared: the button would otherwise still
 // say "Targeting", and a profile already in the store would open scrolled
 // to wherever the previous one was left.
-watch(username, (handle) => {
+watch(username, () => {
   isTarget.value = false
   bannerFailed.value = false
+  loadMoreFailed.value = false
   if (scroller.value) scroller.value.scrollTop = 0
 
-  load(handle)
+  recheckEnd()
 })
 
 const contentTabs = [
@@ -140,7 +200,43 @@ const tabsUi = {
 
 <template>
   <UContainer class="flex-1 min-h-0 pt-5">
-    <div class="flex gap-x-6 h-full w-full">
+    <!-- The profile and its first tweets are on their way. -->
+    <div
+      v-if="status === 'loading'"
+      role="status"
+      class="h-full flex items-center justify-center"
+    >
+      <BaseLogo drawing class="w-16 h-auto" aria-hidden="true" />
+      <span class="sr-only">Loading @{{ username }}</span>
+    </div>
+
+    <!-- No profile to show, so the feed column stands alone, centred, with
+         the form to look up someone else. -->
+    <div
+      v-else-if="status === 'not-found' || status === 'failed'"
+      class="max-w-150 mx-auto flex flex-col gap-y-6"
+    >
+      <StalkForm variant="mini" />
+
+      <div
+        role="status"
+        class="pt-12 flex flex-col items-center gap-y-1 text-center"
+      >
+        <template v-if="status === 'not-found'">
+          <p>@{{ username }} isn’t on X</p>
+          <p class="text-sm text-muted">Check the username and try again.</p>
+        </template>
+
+        <template v-else>
+          <p>Couldn’t load @{{ username }}</p>
+          <ULink class="text-sm text-primary underline" @click="tryAgain">
+            Try again
+          </ULink>
+        </template>
+      </div>
+    </div>
+
+    <div v-else class="flex gap-x-6 h-full w-full">
       <div class="w-[375px] shrink-0 space-y-3">
         <header>
           <img
@@ -255,6 +351,10 @@ const tabsUi = {
       >
         <StalkForm variant="mini" />
 
+        <p v-if="feedNote" class="pt-12 text-center text-sm text-muted">
+          {{ feedNote }}
+        </p>
+
         <BaseTweet
           v-for="item in tweets"
           :key="item.id"
@@ -275,6 +375,13 @@ const tabsUi = {
             <BaseLogo drawing class="w-16 h-auto" aria-hidden="true" />
             <span class="sr-only">Loading more tweets</span>
           </template>
+
+          <p v-else-if="loadMoreFailed" class="text-sm text-muted">
+            Couldn’t load more tweets.
+            <ULink class="text-primary underline" @click="tryMoreAgain">
+              Try again
+            </ULink>
+          </p>
         </div>
       </div>
     </div>

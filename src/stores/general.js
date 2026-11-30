@@ -9,6 +9,10 @@ export const useGeneralStore = defineStore('general', {
     // far, plus where the next one starts. A null cursor means the API has
     // no more.
     timelines: {},
+    // handle (lowercased) -> why its last lookup failed: 'not-found' or one of
+    // the other TwitterApiError codes. The profile page shows that rather than
+    // asking the API again. Trying again, or the profile arriving, clears it.
+    failures: {},
     // What was actually typed, plus the handle it resolved to, so the form
     // can show the wording back rather than the bare handle.
     query: { raw: '', handle: '' },
@@ -23,6 +27,8 @@ export const useGeneralStore = defineStore('general', {
 
     nextCursorFor: (state) => (handle) => state.timelines[handle.toLowerCase()]?.nextCursor ?? null,
 
+    failureFor: (state) => (handle) => state.failures[handle.toLowerCase()] ?? null,
+
     // Only hand the raw text back for the handle it produced, so an unrelated
     // profile never shows someone else's search.
     queryFor: (state) => (handle) => (
@@ -34,7 +40,18 @@ export const useGeneralStore = defineStore('general', {
 
   actions: {
     setProfile(profile) {
-      this.profiles[profile.handle.toLowerCase()] = profile
+      const key = profile.handle.toLowerCase()
+
+      this.profiles[key] = profile
+      delete this.failures[key]
+    },
+
+    setFailure(handle, code) {
+      this.failures[handle.toLowerCase()] = code || 'unknown'
+    },
+
+    clearFailure(handle) {
+      delete this.failures[handle.toLowerCase()]
     },
 
     setTimeline(handle, { tweets, nextCursor }) {

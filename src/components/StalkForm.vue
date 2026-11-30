@@ -39,28 +39,60 @@ watch(() => route.params.username, (username) => {
 
 const loading = ref(false)
 
+/**
+ * The line under the field saying why the last lookup didn't go through.
+ * Only the homepage form shows one. The mini form hands a failed lookup to
+ * the profile page, which has its own states for it, and has no designed
+ * spot for the other two cases (bad input, too many lookups).
+ */
+const message = ref('')
+
+// Changing the field starts a new attempt, so the old reason goes.
+watch(() => state.account, () => { message.value = '' })
+
+const TOO_MANY = 'Too many lookups. Try again in a minute.'
+
+function failureMessage(code, handle) {
+  if (code === 'not-found') return `No account called @${handle} on X`
+  if (code === 'rate-limited') return TOO_MANY
+  return 'Couldn’t reach X. Try again.'
+}
+
 function goToTarget(username) {
   router.push({ name: 'target', params: { username } })
+}
+
+/** The schema turned the input down. An empty field isn't a lookup, so it
+ *  gets no line. */
+function onInvalid() {
+  if (!isMini.value && state.account.trim()) {
+    message.value = 'That isn’t a username or profile link'
+  }
 }
 
 async function onSubmit(event) {
   if (loading.value) return          // a lookup is already out
   if (looksAutomated()) return       // honeypot or instant submit: give nothing away
 
-  // Over the rate limit: stop here. No designed surface for this state.
-  if (throttle()) return
-
   const typed = state.account
   const handle = event.data.account
 
   // Already looked this one up — navigate without spending a credit. The
   // stored handle is used so the address reads the same as on a first lookup,
-  // however it was capitalised this time.
+  // however it was capitalised this time. Asking again counts as trying
+  // again, so a failure remembered for it is dropped.
   const known = store.profileFor(handle)
 
   if (known) {
+    store.clearFailure(known.handle)
     store.rememberQuery(typed, known.handle)
     goToTarget(known.handle)
+    return
+  }
+
+  // Over the client-side limit: stop before spending anything.
+  if (throttle()) {
+    if (!isMini.value) message.value = TOO_MANY
     return
   }
 
@@ -72,9 +104,16 @@ async function onSubmit(event) {
     store.setProfile(profile)
     store.rememberQuery(typed, profile.handle)
     goToTarget(profile.handle)
-  } catch {
-    // A failed or missing lookup simply doesn't navigate. No designed
-    // surface for the failure yet.
+  } catch (error) {
+    if (isMini.value) {
+      // The profile page shows "isn't on X" or "Couldn't load" from this,
+      // without asking the API a second time.
+      store.setFailure(handle, error?.code)
+      store.rememberQuery(typed, handle)
+      goToTarget(handle)
+    } else {
+      message.value = failureMessage(error?.code, handle)
+    }
   } finally {
     loading.value = false
   }
@@ -88,6 +127,7 @@ async function onSubmit(event) {
     class="flex items-center"
     :class="isMini ? 'gap-x-6' : 'flex-col gap-y-10'"
     @submit="onSubmit"
+    @error="onInvalid"
   >
     <!-- Honeypot: off-screen for people, irresistible to naive bots. -->
     <input
@@ -134,8 +174,17 @@ async function onSubmit(event) {
             />
           </template>
         </UInput>
-  
+
         <BaseBorder class="w-full" />
+
+        <!-- Pushes the button down while it shows, as in the design. -->
+        <p
+          v-if="message"
+          role="alert"
+          class="text-base text-oil text-center"
+        >
+          {{ message }}
+        </p>
       </div>
     </UFormField>
 
