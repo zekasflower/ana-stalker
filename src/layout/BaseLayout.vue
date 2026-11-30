@@ -1,12 +1,27 @@
+<script setup>
+import { useRoute } from 'vue-router'
+
+const route = useRoute()
+</script>
+
 <template>
   <UApp>
+    <!-- No nav yet, so the mobile menu toggle would open an empty panel. -->
     <UHeader
-      title=""
+      :toggle="false"
       :ui="{
         root: 'bg-transparent border-b-0 backdrop-blur-none'
       }"
     >
-  
+      <!-- The homepage shows the logo large in the page, so not here too. -->
+      <template #left>
+        <div>
+          <ULink v-if="route.path !== '/'" to="/" aria-label="Ana Stalker">
+            <BaseLogo class="w-20 h-auto" />
+          </ULink>
+        </div>
+      </template>
+
       <template #right>
         <UColorModeButton
           color="primary"
@@ -14,7 +29,7 @@
           size="xl"
           :ui="{
             base: 'p-1',
-            leadingIcon: 'size-8 [&_path]:stroke-[1.5px] [&_circle]:stroke-[1.5px]'
+            leadingIcon: 'size-6 [&_path]:stroke-[1.5px] [&_circle]:stroke-[1.5px]'
           }"
         />
       </template>
@@ -23,4 +38,3 @@
     <RouterView />
   </UApp>
 </template>
-

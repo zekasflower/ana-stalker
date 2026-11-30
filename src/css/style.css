@@ -12,6 +12,14 @@
   --color-oil: #8C754C;
 }
 
+/*
+ * Text comes in three strengths, as in the design:
+ *   primary  the accent: logo, input, buttons, links
+ *   text     what people wrote: names, bios, tweets
+ *   muted    everything around it: handles, dates, counts, icons
+ * In light mode the first two are the same colour.
+ */
+
 :root {
   --ui-container: 1048px;
   --ui-header-height: 4.5rem;
@@ -19,18 +27,27 @@
 
 .dark {
   --ui-primary: #FAC364;
-  --ui-text: #FAC364;
+  --ui-text: #D2DAE2;
+  --ui-text-muted: #71717B;
   --ui-secondary: #161C21;
 }
 
 .light {
   --ui-primary: #161C21;
   --ui-text: #161C21;
+  --ui-text-muted: #8C754C;
   --ui-secondary: #FAC364;
 }
 
-html, body, #app {
-  /* height: 100%; */
+html, body {
+  height: 100%;
+}
+
+/* Header + view stack: the view fills whatever the header leaves behind. */
+#app {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
 }
 
 .light body {
@@ -40,28 +57,3 @@ html, body, #app {
 .dark body {
   background-color: #161C21;
 }
-
-/* RESETS */
-/* Hide number input spinner arrows */
-/* input[type="number"]::-webkit-outer-spin-button,
-input[type="number"]::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-input[type="number"] {
-  -webkit-appearance: textfield;
-  -moz-appearance: textfield;
-  appearance: textfield;
-} */
-
-/* Hide date input arrows */
-/* input[type="date"]::-webkit-calendar-picker-indicator {
-  display: none;
-}
-
-input[type="date"]::-webkit-inner-spin-button,
-input[type="date"]::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-} */
