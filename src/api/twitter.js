@@ -64,7 +64,6 @@ function normalizeProfile(data) {
     avatar: profileAvatar(data.profilePicture),
     // Banner URLs come back without a size; this is the one X itself uses.
     banner: data.coverPicture ? `${data.coverPicture}/1500x500` : null,
-    bio: bioParts.map(part => part.text).join(''),
     bioParts,
     location: decodeEntities(data.location),
     website: website
@@ -103,7 +102,7 @@ function pickVideoSource(info) {
   const affordable = mp4s.filter(variant => (variant.bitrate ?? 0) <= MAX_VIDEO_BITRATE)
   const chosen = affordable.at(-1) ?? mp4s[0]
 
-  return { src: chosen.url, duration: info.duration_millis ?? null }
+  return { src: chosen.url }
 }
 
 /**
@@ -118,6 +117,8 @@ function normalizeMedia(raw) {
       id: item.media_key ?? item.id_str,
       type: item.type,
       src: item.media_url_https,
+      // What the author wrote to describe it, when they did.
+      alt: item.ext_alt_text || '',
       width: item.original_info?.width ?? item.sizes?.large?.w ?? null,
       height: item.original_info?.height ?? item.sizes?.large?.h ?? null,
       video: item.type === 'photo' ? null : pickVideoSource(item.video_info),
@@ -138,11 +139,16 @@ function normalizeMedia(raw) {
  * send the full address instead of the t.co one, so plain addresses are
  * picked up too.
  *
- * Mentions and hashtags are linked when the API lists them, so an email
- * address or a stray "#1" stays text. If it sends no list at all, anything
- * shaped like one is linked.
+ * A t.co link ends where its code does, whatever follows it: Arabic and CJK
+ * text often runs straight on with no space. A mention can follow a letter of
+ * another script the same way ("و@jack"), but not a Latin one, which would be
+ * an email address, and a longer @word isn't a handle at all.
+ *
+ * In a tweet, mentions and hashtags are linked when the API lists them, so a
+ * stray "#1" stays text. A bio comes with no lists, so anything shaped like
+ * one is linked.
  */
-const TOKEN = /(https?:\/\/\S+)|(?<![\p{L}\p{N}_@])@(\w{1,15})|(?<![\p{L}\p{N}_&])#([\p{L}\p{M}\p{N}_]*[\p{L}\p{M}][\p{L}\p{M}\p{N}_]*)/gu
+const TOKEN = /(https?:\/\/t\.co\/\w+|https?:\/\/\S+)|(?<![\w@])@(\w{1,15})(?!\w)|(?<![\p{L}\p{N}_&])#([\p{L}\p{M}\p{N}_]*[\p{L}\p{M}][\p{L}\p{M}\p{N}_]*)/gu
 
 // A full address in running text often ends at a full stop or bracket that
 // belongs to the sentence.
@@ -154,9 +160,10 @@ function displayUrl(url) {
   return bare.length > 26 ? `${bare.slice(0, 25)}…` : bare
 }
 
-/** The names in an entity list, lowercased; null when there is no list. */
+/** The names in an entity list, lowercased. The API leaves out a list that
+ *  would be empty. */
 function listed(list, key) {
-  return Array.isArray(list) ? new Set(list.map(item => String(item[key]).toLowerCase())) : null
+  return new Set((list ?? []).map(item => String(item[key]).toLowerCase()))
 }
 
 /**
@@ -189,8 +196,11 @@ function linkParts(text, { urls: urlEntities = [], mentions = null, hashtags = n
     at = match.index + whole.length
 
     if (address) {
-      const tail = address.match(TRAILING_PUNCTUATION)?.[0] ?? ''
-      const url = address.slice(0, address.length - tail.length)
+      // An address the API lists is whole as it stands, closing bracket and
+      // all, so the sentence's punctuation comes off only down to one it lists.
+      let url = address
+      while (!urls.has(url) && !drop.has(url) && TRAILING_PUNCTUATION.test(url)) url = url.slice(0, -1)
+      const tail = address.slice(url.length)
 
       if (!drop.has(url)) {
         const entity = urls.get(url)
@@ -239,7 +249,8 @@ function normalizeAuthor(author) {
   return {
     name: decodeEntities(author?.name),
     handle: author?.userName ?? '',
-    avatar: author?.profilePicture?.replace('_normal.', '_400x400.') || null,
+    // Shown at 28px, so X's 73px file is plenty.
+    avatar: author?.profilePicture?.replace('_normal.', '_bigger.') || null,
   }
 }
 
@@ -260,8 +271,6 @@ function normalizeTweet(raw, depth = 0) {
     id: raw.id,
     url: raw.url || raw.twitterUrl || '',
     date: raw.createdAt,
-    // The plain text, for checks like "is there any"; `parts` is what renders.
-    text: parts.map(part => part.text).join(''),
     parts,
     media: normalizeMedia(raw),
     author: normalizeAuthor(raw.author),
@@ -276,12 +285,11 @@ function normalizeTweet(raw, depth = 0) {
   }
 }
 
-async function request(path, signal) {
+async function request(path) {
   let response
   try {
-    response = await fetch(`${BASE_URL}${path}`, { signal })
-  } catch (error) {
-    if (error.name === 'AbortError') throw error
+    response = await fetch(`${BASE_URL}${path}`)
+  } catch {
     throw new TwitterApiError('Could not reach the lookup service. Check your connection.', 'network')
   }
 
@@ -314,10 +322,12 @@ async function request(path, signal) {
   return body
 }
 
-export async function fetchProfile(handle, { signal } = {}) {
-  const body = await request(`/user/info?userName=${encodeURIComponent(handle)}`, signal)
+export async function fetchProfile(handle) {
+  const body = await request(`/user/info?userName=${encodeURIComponent(handle)}`)
 
-  if (!body.data) {
+  // A suspended account comes back as a success with `unavailable` set and
+  // no profile in it. There is nothing to show, so it counts as not found.
+  if (!body.data?.userName || body.data.unavailable) {
     throw new TwitterApiError(`We couldn't find @${handle} on X.`, 'not-found')
   }
 
@@ -334,11 +344,11 @@ export async function fetchProfile(handle, { signal } = {}) {
  * the account it was tried on, served the first page again after three, so
  * the feed could never get past 60 tweets.
  */
-export async function fetchTweets(userId, { cursor, signal } = {}) {
+export async function fetchTweets(userId, { cursor } = {}) {
   const params = new URLSearchParams({ userId })
   if (cursor) params.set('cursor', cursor)
 
-  const body = await request(`/user/tweet_timeline?${params}`, signal)
+  const body = await request(`/user/tweet_timeline?${params}`)
   const next = body.has_next_page ? body.next_cursor : null
 
   return {
@@ -354,8 +364,8 @@ export async function fetchTweets(userId, { cursor, signal } = {}) {
  * the account went private). The endpoint takes a list and may answer with
  * entries for other ids or empty ones, so the result is matched by id.
  */
-export async function fetchTweet(id, { signal } = {}) {
-  const body = await request(`/tweets?tweet_ids=${encodeURIComponent(id)}`, signal)
+export async function fetchTweet(id) {
+  const body = await request(`/tweets?tweet_ids=${encodeURIComponent(id)}`)
   const raw = (body.tweets ?? []).find(tweet => String(tweet?.id) === String(id))
 
   return normalizeTweet(raw)

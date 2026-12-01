@@ -13,8 +13,8 @@ export const useGeneralStore = defineStore('general', {
     // the other TwitterApiError codes. The profile page shows that rather than
     // asking the API again. Trying again, or the profile arriving, clears it.
     failures: {},
-    // handle (lowercased) -> the account's pinned tweet, or null when it has
-    // none or it couldn't be fetched. Absent until it has been asked for.
+    // handle (lowercased) -> the account's pinned tweet. Nothing here when it
+    // has none or it couldn't be fetched.
     pinned: {},
     // What was actually typed, plus the handle it resolved to, so the form
     // can show the wording back rather than the bare handle.
@@ -32,9 +32,7 @@ export const useGeneralStore = defineStore('general', {
 
     failureFor: (state) => (handle) => state.failures[handle.toLowerCase()] ?? null,
 
-    // Undefined until it has been asked for, then the tweet or null, so the
-    // page can tell "not fetched yet" from "there isn't one".
-    pinnedFor: (state) => (handle) => state.pinned[handle.toLowerCase()],
+    pinnedFor: (state) => (handle) => state.pinned[handle.toLowerCase()] ?? null,
 
     // Only hand the raw text back for the handle it produced, so an unrelated
     // profile never shows someone else's search.
@@ -62,7 +60,7 @@ export const useGeneralStore = defineStore('general', {
     },
 
     setPinned(handle, tweet) {
-      this.pinned[handle.toLowerCase()] = tweet ?? null
+      this.pinned[handle.toLowerCase()] = tweet
     },
 
     setTimeline(handle, { tweets, nextCursor }) {

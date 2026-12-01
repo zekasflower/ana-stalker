@@ -36,24 +36,9 @@ const routes = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
+  // Back and forward return to where the page was; anywhere new starts at
+  // the top.
   scrollBehavior(to, from, savedPosition) {
-    if (to.hash) {
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          const element = document.querySelector(to.hash)
-          if (element) {
-            resolve({
-              el: to.hash,
-              behavior: 'smooth',
-              top: 80,
-            })
-          } else {
-            resolve({ top: 0 })
-          }
-        }, 100)
-      })
-    }
-    
     return savedPosition || { top: 0 }
   },
 })

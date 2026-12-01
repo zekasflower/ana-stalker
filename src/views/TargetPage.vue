@@ -1,3 +1,10 @@
+<script>
+// Handles with a lookup out, so arriving twice doesn't ask twice. Kept
+// outside the component so it outlives it: leaving the page mid-lookup and
+// coming back finds the first lookup still counted.
+const inFlight = new Set()
+</script>
+
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
@@ -12,7 +19,7 @@ const store = useGeneralStore()
 const username = computed(() => String(route.params.username ?? ''))
 const profile = computed(() => store.profileFor(username.value))
 const tweets = computed(() => store.tweetsFor(username.value) ?? [])
-const pinned = computed(() => store.pinnedFor(username.value) ?? null)
+const pinned = computed(() => store.pinnedFor(username.value))
 const failure = computed(() => store.failureFor(username.value))
 
 /**
@@ -64,15 +71,12 @@ const stats = computed(() => [
   { label: 'Tweets', value: compactNumber(profile.value?.tweets) },
 ])
 
-// Handles with a lookup out, so arriving twice doesn't ask twice.
-const inFlight = new Set()
-
 /** Arriving from the form the profile is already cached; a direct load or a
  *  refresh has to fetch it. Either way it only ever costs one lookup.
  *  The timeline is asked for by account id, so it waits for the profile.
- *  The pinned tweet is asked for alongside it, and both are stored together,
- *  so the pin is in place when the feed appears rather than pushing it down
- *  afterwards. A pin that can't be fetched just isn't shown. */
+ *  The pinned tweet is asked for alongside it, and the feed waits for both,
+ *  so the pin is in place when it appears rather than pushing it down
+ *  afterwards. */
 async function load(handle) {
   if (!handle) return
 
@@ -90,12 +94,17 @@ async function load(handle) {
     }
 
     if (!account.isProtected && !store.tweetsFor(handle)) {
-      const [timeline, pin] = await Promise.all([
-        fetchTweets(account.id),
-        account.pinnedTweetId ? fetchTweet(account.pinnedTweetId).catch(() => null) : null,
-      ])
+      // The pin is waited for even when the timeline fails, so "Try again"
+      // can't start while it is still out and ask for it twice.
+      const pin = loadPinned(handle, account)
+      let timeline
 
-      store.setPinned(handle, pin)
+      try {
+        timeline = await fetchTweets(account.id)
+      } finally {
+        await pin
+      }
+
       store.setTimeline(handle, timeline)
     }
   } catch (error) {
@@ -103,6 +112,17 @@ async function load(handle) {
   } finally {
     inFlight.delete(key)
   }
+}
+
+/** Fetches the account's pinned tweet, if it has one and it isn't here
+ *  already. It is kept as soon as it arrives, so when the timeline beside it
+ *  fails, "Try again" doesn't pay for the pin a second time. A pin that can't
+ *  be fetched just isn't shown. */
+async function loadPinned(handle, account) {
+  if (!account.pinnedTweetId || store.pinnedFor(handle)) return
+
+  const tweet = await fetchTweet(account.pinnedTweetId).catch(() => null)
+  if (tweet) store.setPinned(handle, tweet)
 }
 
 // Whenever this handle is missing something and nothing has failed, go and
@@ -142,11 +162,13 @@ async function loadMore() {
   } catch {
     // Only if the reader is still on the profile it was for.
     if (handle === username.value) loadMoreFailed.value = true
-    return
   } finally {
     loadingMore.value = false
   }
 
+  // Also after a failure: if it was for a profile since left, the one now on
+  // screen may be waiting at its end. (After one for this profile,
+  // loadMore() declines until "Try again".)
   recheckEnd()
 }
 
@@ -268,7 +290,7 @@ const tabsUi = {
             v-if="profile?.banner && !bannerFailed"
             class="h-[150px] w-full object-cover"
             :src="profile.banner"
-            :alt="`@${username} profile banner`"
+            :alt="`@${profile.handle} profile banner`"
             @error="bannerFailed = true"
           />
 
@@ -309,11 +331,11 @@ const tabsUi = {
         <div class="space-y-1.5">
           <div>
             <h1 class="text-2xl font-bold">{{ profile?.name || username }}</h1>
-            <p class="text-muted">@{{ username }}</p>
+            <!-- The account's own spelling, not however the address had it. -->
+            <p class="text-muted">@{{ profile.handle }}</p>
           </div>
 
-          <!-- Profiles fetched before bios were split into parts have only `bio`. -->
-          <BaseLinkedText v-if="profile?.bio" :parts="profile.bioParts ?? [{ text: profile.bio }]" />
+          <BaseLinkedText v-if="profile.bioParts.length" :parts="profile.bioParts" />
 
           <div
             v-if="profile?.location || profile?.website"
@@ -374,9 +396,18 @@ const tabsUi = {
       <!-- min-w-0 lets a wide row of media scroll inside its tweet instead of
            stretching the column. -->
       <div class="grow min-w-0 flex flex-col gap-y-6 pb-16">
-        <StalkForm variant="mini" />
+        <!-- Stays just under the header while the tweets scroll, in the
+             page's own colour so they pass beneath it. The padding fills the
+             gap up to the header and leaves a little air below; the negative
+             margins keep the form where it sat without them. -->
+        <StalkForm
+          variant="mini"
+          class="sticky top-(--ui-header-height) z-10 bg-secondary -mt-5 pt-5 pb-3 -mb-3"
+        />
 
-        <BaseTweet v-if="pinned" :tweet="pinned" variant="pinned" />
+        <!-- Keyed like the rest, so its bookmark and copied states don't carry
+             over to the next profile's pin. -->
+        <BaseTweet v-if="pinned" :key="pinned.id" :tweet="pinned" variant="pinned" />
 
         <p v-if="feedNote" class="pt-12 text-center text-sm text-muted">
           {{ feedNote }}

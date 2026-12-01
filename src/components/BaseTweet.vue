@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue';
 
+import { useNow } from '@/composables/useNow'
 import { compactNumber, tweetDate } from '@/utils/format'
 
 const props = defineProps({
@@ -22,8 +23,12 @@ const props = defineProps({
 })
 
 const isOwn = computed(() => props.variant === 'own')
-// Tweets fetched before the text was split into parts have only `text`.
-const textParts = computed(() => props.tweet.parts ?? [{ text: props.tweet.text }])
+
+// Worked out against a running clock, so "3m" doesn't stand still while the
+// page stays open. It redraws only when the wording itself changes.
+const now = useNow()
+const posted = computed(() => tweetDate(props.tweet.date, now.value))
+
 const showsStats = computed(() => props.variant !== 'quoted')
 
 const stats = computed(() => [
@@ -68,6 +73,8 @@ const isBookmarked = ref(false)
 
 const MEDIA_MAX_WIDTH = 360
 const MEDIA_MAX_HEIGHT = 400
+// The shortest a carousel gets: about 16:9 at MEDIA_MAX_WIDTH.
+const MEDIA_MIN_HEIGHT = 200
 // The space between the two in a pair: gap-x-1.
 const MEDIA_GAP = 4
 
@@ -91,8 +98,14 @@ const mediaLayout = computed(() => {
 /**
  * In the carousel each item is capped at MEDIA_MAX_WIDTH and all of them take
  * the height of the shortest one at that width. That keeps the widest item
- * exactly at the cap and the rest narrower, never distorted. Null when a
- * dimension is missing; the per-item caps apply then.
+ * exactly at the cap and the rest narrower, never distorted.
+ *
+ * It stops at MEDIA_MIN_HEIGHT, though: one panorama would otherwise shrink
+ * everything beside it to a sliver. Anything wider than that allows stays at
+ * the width cap and loses its sides instead (a video keeps them and gets
+ * bars: see BaseTweetMedia).
+ *
+ * Null when a dimension is missing; the per-item caps apply then.
  */
 const sharedMediaHeight = computed(() => {
   if (mediaLayout.value !== 'carousel' || !mediaSized.value) return null
@@ -101,7 +114,7 @@ const sharedMediaHeight = computed(() => {
     Math.min(MEDIA_MAX_HEIGHT, (MEDIA_MAX_WIDTH * item.height) / item.width)
   )
 
-  return Math.floor(Math.min(...heights))
+  return Math.max(MEDIA_MIN_HEIGHT, Math.floor(Math.min(...heights)))
 })
 
 /**
@@ -132,8 +145,10 @@ function mediaStyle(item) {
   const aspectRatio = `${item.width} / ${item.height}`
 
   if (mediaLayout.value === 'pair') {
-    // Widths in proportion to the shapes give the two the same height.
-    return { aspectRatio, flex: `${ratio} 1 0%` }
+    // Widths in proportion to the shapes give the two the same height. Scaled
+    // up because grow factors that total under 1 (two tall screenshots) leave
+    // part of the row unused.
+    return { aspectRatio, flex: `${ratio * 100} 1 0%` }
   }
 
   if (mediaLayout.value === 'carousel') {
@@ -189,11 +204,11 @@ const MEDIA_CLASS = {
 
         <p class="text-sm truncate">
           <span class="font-semibold text-default">{{ tweet.author.name }}</span>
-          <span class="text-muted"> @{{ tweet.author.handle }} · {{ tweetDate(tweet.date) }}</span>
+          <span class="text-muted"> @{{ tweet.author.handle }} · {{ posted }}</span>
         </p>
       </div>
 
-      <span v-else class="text-xs text-muted">{{ tweetDate(tweet.date) }}</span>
+      <span v-else class="text-xs text-muted">{{ posted }}</span>
 
       <ul
         v-if="showsStats"
@@ -264,11 +279,11 @@ const MEDIA_CLASS = {
         :alt="`Media from @${tweet.author.handle}`"
       />
 
-      <BaseLinkedText v-if="tweet.text" class="text-base min-w-0" :parts="textParts" />
+      <BaseLinkedText v-if="tweet.parts.length" class="text-base min-w-0" :parts="tweet.parts" />
     </div>
 
     <template v-else>
-      <BaseLinkedText v-if="tweet.text" class="text-base" :parts="textParts" />
+      <BaseLinkedText v-if="tweet.parts.length" class="text-base" :parts="tweet.parts" />
 
       <!-- Three or more: a strip with arrows on its edges, as on X. -->
       <BaseMediaCarousel

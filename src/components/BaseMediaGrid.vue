@@ -39,7 +39,7 @@ const tiles = computed(() => {
         class="size-full object-cover"
         loading="lazy"
         :src="tile.src"
-        :alt="alt"
+        :alt="tile.alt || alt"
       />
 
       <UIcon
