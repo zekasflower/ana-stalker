@@ -36,19 +36,6 @@ function decodeEntities(text) {
 }
 
 /**
- * Bios arrive with links shortened to t.co, which renders as noise. The
- * entities carry the human-readable form of each one.
- */
-function expandBioLinks(bio, entities) {
-  const urls = entities?.description?.urls ?? []
-
-  return urls.reduce(
-    (text, { url, display_url: display }) => (url ? text.replaceAll(url, display ?? url) : text),
-    bio ?? ''
-  )
-}
-
-/**
  * An account that never set a picture gets X's grey silhouette. That counts
  * as having none, so the profile shows the app's own stand-in instead.
  * Otherwise the API returns the 48px avatar; the same path also serves a
@@ -64,6 +51,12 @@ function profileAvatar(url) {
 function normalizeProfile(data) {
   const website = data.entities?.url?.urls?.[0] ?? null
 
+  // Bios arrive with links shortened to t.co; the entities carry the readable
+  // form of each. X lists no mentions or hashtags for a bio, so any @handle
+  // or #tag in it is linked, as X does.
+  const bioEntities = data.entities?.description ?? data.profile_bio?.entities?.description
+  const bioParts = linkParts(decodeEntities(data.description), { urls: bioEntities?.urls ?? [] })
+
   return {
     id: data.id,
     name: decodeEntities(data.name),
@@ -71,7 +64,8 @@ function normalizeProfile(data) {
     avatar: profileAvatar(data.profilePicture),
     // Banner URLs come back without a size; this is the one X itself uses.
     banner: data.coverPicture ? `${data.coverPicture}/1500x500` : null,
-    bio: decodeEntities(expandBioLinks(data.description, data.entities)),
+    bio: bioParts.map(part => part.text).join(''),
+    bioParts,
     location: decodeEntities(data.location),
     website: website
       ? { href: website.expanded_url, label: website.display_url }
@@ -82,6 +76,9 @@ function normalizeProfile(data) {
     following: data.following ?? 0,
     tweets: data.statusesCount ?? 0,
     joinedAt: data.createdAt || null,
+    // The timeline leaves the pinned tweet out, so it is fetched on its own
+    // by this id. X allows one pin, though the API hands back a list.
+    pinnedTweetId: data.pinnedTweetIds?.[0] ?? null,
     // Note: this API exposes no birth date, so the profile card has no
     // "Born ..." row.
   }
@@ -127,26 +124,115 @@ function normalizeMedia(raw) {
     }))
 }
 
-/**
- * Tweet text carries t.co links: one per attachment (which renders as the
- * image, so it is dropped) plus any the author wrote (shown readably).
+/*
+ * Tweet text (and bios), split into the plain runs and the bits that link
+ * somewhere:
+ *
+ *   { text }                       plain text
+ *   { text, href }                 a web address, opened in a new tab
+ *   { text, to }                   an @mention, opened as a profile here
+ *
+ * Links arrive as t.co short links: one per attachment, which renders as the
+ * media and so is dropped, plus any the author wrote, shown in the readable
+ * form X gives and pointing straight at the real address. Some endpoints
+ * send the full address instead of the t.co one, so plain addresses are
+ * picked up too.
+ *
+ * Mentions and hashtags are linked when the API lists them, so an email
+ * address or a stray "#1" stays text. If it sends no list at all, anything
+ * shaped like one is linked.
  */
-function cleanTweetText(raw) {
-  const attachments = new Set(
-    (raw.extendedEntities?.media ?? []).map(item => item.url).filter(Boolean)
-  )
+const TOKEN = /(https?:\/\/\S+)|(?<![\p{L}\p{N}_@])@(\w{1,15})|(?<![\p{L}\p{N}_&])#([\p{L}\p{M}\p{N}_]*[\p{L}\p{M}][\p{L}\p{M}\p{N}_]*)/gu
 
-  let text = raw.text ?? ''
+// A full address in running text often ends at a full stop or bracket that
+// belongs to the sentence.
+const TRAILING_PUNCTUATION = /[.,!?;:'")\]}…]+$/
 
-  for (const url of attachments) {
-    text = text.replaceAll(url, '')
+/** "https://www.example.com/a/long/path" -> "example.com/a/long/pa…", as X does. */
+function displayUrl(url) {
+  const bare = url.replace(/^https?:\/\/(www\.)?/, '')
+  return bare.length > 26 ? `${bare.slice(0, 25)}…` : bare
+}
+
+/** The names in an entity list, lowercased; null when there is no list. */
+function listed(list, key) {
+  return Array.isArray(list) ? new Set(list.map(item => String(item[key]).toLowerCase())) : null
+}
+
+/**
+ * Split already-decoded text into parts (see above).
+ *
+ *   urls      the API's url entities, for each link's readable form
+ *   mentions  handles to link, lowercased; null links any @handle
+ *   hashtags  tags to link, lowercased; null links any #tag
+ *   drop      links to leave out entirely (a tweet's attachments)
+ */
+function linkParts(text, { urls: urlEntities = [], mentions = null, hashtags = null, drop = new Set() } = {}) {
+  const urls = new Map()
+  for (const item of urlEntities) {
+    if (item.url) urls.set(item.url, item)
+    if (item.expanded_url) urls.set(item.expanded_url, item)
   }
 
-  for (const { url, display_url: display } of raw.entities?.urls ?? []) {
-    if (url && !attachments.has(url)) text = text.replaceAll(url, display ?? url)
+  const parts = []
+  const addText = (value) => {
+    if (!value) return
+    const last = parts.at(-1)
+    if (last && !last.href && !last.to) last.text += value
+    else parts.push({ text: value })
   }
 
-  return decodeEntities(text).trim()
+  let at = 0
+  for (const match of text.matchAll(TOKEN)) {
+    const [whole, address, handle, tag] = match
+    addText(text.slice(at, match.index))
+    at = match.index + whole.length
+
+    if (address) {
+      const tail = address.match(TRAILING_PUNCTUATION)?.[0] ?? ''
+      const url = address.slice(0, address.length - tail.length)
+
+      if (!drop.has(url)) {
+        const entity = urls.get(url)
+        parts.push({
+          text: entity?.display_url ?? displayUrl(url),
+          href: entity?.expanded_url ?? url,
+        })
+      }
+
+      addText(tail)
+    } else if (handle && (!mentions || mentions.has(handle.toLowerCase()))) {
+      parts.push({ text: whole, to: { name: 'target', params: { username: handle } } })
+    } else if (tag && (!hashtags || hashtags.has(tag.toLowerCase()))) {
+      parts.push({ text: whole, href: `https://x.com/hashtag/${encodeURIComponent(tag)}` })
+    } else {
+      addText(whole)
+    }
+  }
+  addText(text.slice(at))
+
+  // Dropping an attachment link at the end leaves the space before it.
+  if (parts[0] && !parts[0].href && !parts[0].to) parts[0].text = parts[0].text.trimStart()
+  const last = parts.at(-1)
+  if (last && !last.href && !last.to) last.text = last.text.trimEnd()
+
+  return parts.filter(part => part.text)
+}
+
+/**
+ * A reply's text starts with the handles it answers ("@jack @sam thanks!").
+ * X tucks them into a "Replying to" line; there is none here, so they stay,
+ * linked like any other mention, and show who the reply was to.
+ */
+function tweetParts(raw) {
+  const entities = raw.entities ?? {}
+
+  return linkParts(decodeEntities(raw.text), {
+    urls: entities.urls ?? [],
+    mentions: listed(entities.user_mentions, 'screen_name'),
+    hashtags: listed(entities.hashtags, 'text'),
+    drop: new Set((raw.extendedEntities?.media ?? []).map(item => item.url).filter(Boolean)),
+  })
 }
 
 function normalizeAuthor(author) {
@@ -168,11 +254,15 @@ function normalizeAuthor(author) {
 function normalizeTweet(raw, depth = 0) {
   if (!raw || depth > 2) return null
 
+  const parts = tweetParts(raw)
+
   return {
     id: raw.id,
     url: raw.url || raw.twitterUrl || '',
     date: raw.createdAt,
-    text: cleanTweetText(raw),
+    // The plain text, for checks like "is there any"; `parts` is what renders.
+    text: parts.map(part => part.text).join(''),
+    parts,
     media: normalizeMedia(raw),
     author: normalizeAuthor(raw.author),
     stats: {
@@ -257,4 +347,16 @@ export async function fetchTweets(userId, { cursor, signal } = {}) {
     // being handed none.
     nextCursor: next && next !== cursor ? next : null,
   }
+}
+
+/**
+ * A single tweet by its id, or null when X no longer serves it (deleted, or
+ * the account went private). The endpoint takes a list and may answer with
+ * entries for other ids or empty ones, so the result is matched by id.
+ */
+export async function fetchTweet(id, { signal } = {}) {
+  const body = await request(`/tweets?tweet_ids=${encodeURIComponent(id)}`, signal)
+  const raw = (body.tweets ?? []).find(tweet => String(tweet?.id) === String(id))
+
+  return normalizeTweet(raw)
 }

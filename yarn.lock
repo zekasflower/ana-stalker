@@ -85,6 +85,25 @@
     "@babel/helper-string-parser" "^8.1.3"
     "@babel/helper-validator-identifier" "^8.0.6"
 
+"@blossom-carousel/core@^1.1.8":
+  version "1.2.0"
+  resolved "https://registry.yarnpkg.com/@blossom-carousel/core/-/core-1.2.0.tgz#aa2b2fa831d07da64289cc8dbbabdf341b0bbc8a"
+  integrity sha512-kYYr6jmYfZHQo7wPArBtPyVGVYbjePQfivZf7rRRi25rLUDNTGzzASInqKITG1HTOHVz02+JtRMLLvCWghCtbQ==
+  dependencies:
+    "@bramus/style-observer" "^2.0.2"
+
+"@blossom-carousel/vue@^1.8.2":
+  version "1.8.2"
+  resolved "https://registry.yarnpkg.com/@blossom-carousel/vue/-/vue-1.8.2.tgz#50566f4262543a5919cb52bed3374c8b884d940a"
+  integrity sha512-B/LR50gMgO6m/nhLnhjDYLHbAzivg0OTr2vQc5/6jJ3iBNkFpHaE7N6d6TUXzzogFK7q8QUBB7WWacxTFPo8Qw==
+  dependencies:
+    "@blossom-carousel/core" "^1.1.8"
+
+"@bramus/style-observer@^2.0.2":
+  version "2.0.2"
+  resolved "https://registry.yarnpkg.com/@bramus/style-observer/-/style-observer-2.0.2.tgz#307965ede748e7388d205235c768051601757ed4"
+  integrity sha512-oRKamZ9Z637pAZgNGJIbNGiFoYQSeA47PpU4K8hXZq9lQcPu35BCqMG9d9J/ab2CB/0XlXq6ToMnVhHF8mLNqg==
+
 "@capsizecss/unpack@^4.0.0":
   version "4.0.1"
   resolved "https://registry.yarnpkg.com/@capsizecss/unpack/-/unpack-4.0.1.tgz#5fc5f3a371a93a69d764e81a09badf0143381739"

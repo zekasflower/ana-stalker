@@ -6,11 +6,13 @@ const route = useRoute()
 
 <template>
   <UApp>
-    <!-- No nav yet, so the mobile menu toggle would open an empty panel. -->
+    <!-- No nav yet, so the mobile menu toggle would open an empty panel.
+         It stays at the top while the page scrolls, in the page's own
+         colour, so tweets pass under it rather than showing through. -->
     <UHeader
       :toggle="false"
       :ui="{
-        root: 'bg-transparent border-b-0 backdrop-blur-none'
+        root: 'bg-secondary border-b-0 backdrop-blur-none'
       }"
     >
       <!-- The homepage shows the logo large in the page, so not here too. -->

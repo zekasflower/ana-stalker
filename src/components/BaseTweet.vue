@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
 
 import { compactNumber, tweetDate } from '@/utils/format'
 
@@ -8,6 +8,8 @@ const props = defineProps({
   /**
    * own    — the target's own tweet: no author line, no frame.
    * repost — someone else's tweet they reposted: framed, badged, author shown.
+   * pinned — the tweet they pinned: framed like a repost, with a "Pinned"
+   *          badge in place of the repost one.
    * quoted — the tweet being quoted: framed, author shown, no engagement row.
    */
   variant: { type: String, default: 'own' },
@@ -20,7 +22,8 @@ const props = defineProps({
 })
 
 const isOwn = computed(() => props.variant === 'own')
-const isRepost = computed(() => props.variant === 'repost')
+// Tweets fetched before the text was split into parts have only `text`.
+const textParts = computed(() => props.tweet.parts ?? [{ text: props.tweet.text }])
 const showsStats = computed(() => props.variant !== 'quoted')
 
 const stats = computed(() => [
@@ -30,37 +33,127 @@ const stats = computed(() => [
   { key: 'views', icon: 'lucide:chart-no-axes-column', value: props.tweet.stats.views },
 ])
 
-const links = computed(() => ({
-  link: { icon: 'lucide:link', href: props.tweet.url },
-  original: { icon: 'lucide:twitter', href: props.tweet.url },
-}))
+/**
+ * The tweet's address on this site, for sharing. Nothing answers it yet: the
+ * tweet page is still to be built, and until then the router sends it home.
+ * It sits under the author's profile, the way X puts it under theirs.
+ */
+const ownLink = computed(() => new URL(
+  `/target/${props.tweet.author.handle}/tweet/${props.tweet.id}`,
+  window.location.origin
+).href)
+
+// The link icon turns into a check for a moment once the link is copied.
+const COPIED_FOR_MS = 1500
+const copied = ref(false)
+let copiedTimer = null
+
+async function copyLink() {
+  try {
+    await navigator.clipboard.writeText(ownLink.value)
+  } catch {
+    // The browser refused (no permission, or the page isn't focused).
+    // Nothing was copied, so no check.
+    return
+  }
+
+  copied.value = true
+  clearTimeout(copiedTimer)
+  copiedTimer = setTimeout(() => { copied.value = false }, COPIED_FOR_MS)
+}
+
+onBeforeUnmount(() => clearTimeout(copiedTimer))
 
 const isBookmarked = ref(false)
 
 const MEDIA_MAX_WIDTH = 360
 const MEDIA_MAX_HEIGHT = 400
+// The space between the two in a pair: gap-x-1.
+const MEDIA_GAP = 4
+
+const mediaSized = computed(() => props.tweet.media.every(item => item.width && item.height))
 
 /**
- * Several items share the row, so each is capped at MEDIA_MAX_WIDTH and all
- * of them take the height of the shortest one at that width. That keeps the
- * widest item exactly at the cap and the rest narrower, never distorted.
- * Null when there is one item or a dimension is missing; the per-item caps
- * apply then.
+ * single   — one item, as large as the column and the height cap allow.
+ * pair     — two side by side, sized together to fill the column the way X
+ *            shows them, so neither runs off its edge.
+ * carousel — three or more, in a strip with arrows, like X's.
+ */
+const mediaLayout = computed(() => {
+  const { length } = props.tweet.media
+
+  if (!length) return null
+  if (length === 1) return 'single'
+  if (length === 2 && mediaSized.value) return 'pair'
+  return 'carousel'
+})
+
+/**
+ * In the carousel each item is capped at MEDIA_MAX_WIDTH and all of them take
+ * the height of the shortest one at that width. That keeps the widest item
+ * exactly at the cap and the rest narrower, never distorted. Null when a
+ * dimension is missing; the per-item caps apply then.
  */
 const sharedMediaHeight = computed(() => {
-  const { media } = props.tweet
-  if (media.length < 2) return null
+  if (mediaLayout.value !== 'carousel' || !mediaSized.value) return null
 
-  const heights = media.map(item =>
-    item.width && item.height
-      ? Math.min(MEDIA_MAX_HEIGHT, (MEDIA_MAX_WIDTH * item.height) / item.width)
-      : null
+  const heights = props.tweet.media.map(item =>
+    Math.min(MEDIA_MAX_HEIGHT, (MEDIA_MAX_WIDTH * item.height) / item.width)
   )
-
-  if (heights.some(height => height === null)) return null
 
   return Math.floor(Math.min(...heights))
 })
+
+/**
+ * A pair is as wide as the column, or narrower where that would make the two
+ * taller than the cap.
+ */
+const pairStyle = computed(() => {
+  if (mediaLayout.value !== 'pair') return null
+
+  const ratios = props.tweet.media.reduce((sum, item) => sum + item.width / item.height, 0)
+  return { width: `min(100%, ${Math.floor(MEDIA_MAX_HEIGHT * ratios + MEDIA_GAP)}px)` }
+})
+
+/**
+ * Every item's box is sized from the dimensions in the payload, so it holds
+ * its place before the file arrives. Photos load only as they come into view
+ * and the carousel measures its items when it starts, so a box that waited
+ * for its image would sit at nothing and then shove things around.
+ */
+function mediaStyle(item) {
+  if (!item.width || !item.height) {
+    // Nothing to go on: a photo sizes itself once it loads, and a video
+    // takes the common shape.
+    return item.video ? { aspectRatio: '16 / 9' } : {}
+  }
+
+  const ratio = item.width / item.height
+  const aspectRatio = `${item.width} / ${item.height}`
+
+  if (mediaLayout.value === 'pair') {
+    // Widths in proportion to the shapes give the two the same height.
+    return { aspectRatio, flex: `${ratio} 1 0%` }
+  }
+
+  if (mediaLayout.value === 'carousel') {
+    return sharedMediaHeight.value
+      ? { aspectRatio, height: `${sharedMediaHeight.value}px` }
+      : { aspectRatio }
+  }
+
+  // On its own: its natural size, shrunk to fit under the cap and inside the
+  // column, never stretched.
+  const width = Math.floor(Math.min(item.width, MEDIA_MAX_HEIGHT * ratio))
+  return { aspectRatio, width: `min(100%, ${width}px)` }
+}
+
+const MEDIA_CLASS = {
+  single: 'h-auto max-w-full max-h-[400px]',
+  pair: 'h-auto min-w-0',
+  carousel: 'w-auto h-auto max-w-[360px] max-h-[400px]',
+}
+
 </script>
 
 <template>
@@ -69,11 +162,22 @@ const sharedMediaHeight = computed(() => {
     :class="!isOwn && 'relative border border-oil/30 dark:border-zinc-700 p-3'"
   >
 
+    <!-- Sits on the frame's top edge, in the page colour, so the border
+         breaks around it. -->
     <UIcon
-      v-if="isRepost"
+      v-if="variant === 'repost'"
       name="lucide:repeat-2"
       class="size-4 box-content p-0.5 absolute bg-secondary -top-[11px] left-[3px]"
     />
+
+    <p
+      v-else-if="variant === 'pinned'"
+      class="flex items-center gap-x-1 p-0.5 absolute bg-secondary -top-[11px] left-[3px] text-xs leading-4 font-medium"
+    >
+      <!-- Pinned the stalker's way: a dagger through a rose. -->
+      <UIcon name="game-icons:dagger-rose" class="size-4" />
+      Pinned
+    </p>
 
     <header class="flex items-center justify-between gap-x-3">
       <div v-if="!isOwn" class="flex items-center gap-x-1.5 min-w-0">
@@ -102,7 +206,8 @@ const sharedMediaHeight = computed(() => {
           class="flex items-center gap-x-1 p-0.5"
         >
           <UIcon :name="stat.icon" class="size-4" />
-          <span v-text="compactNumber(stat.value)" class="text-xs font-medium" />
+          <!-- Like X, a count of nothing is just the icon. -->
+          <span v-if="stat.value" v-text="compactNumber(stat.value)" class="text-xs font-medium" />
         </li>
 
         <li>
@@ -120,16 +225,26 @@ const sharedMediaHeight = computed(() => {
           />
         </li>
 
-        <li
-          v-for="(link, key) in links"
-          :key="key"
-        >
+        <li>
           <UButton
             variant="link"
             size="xs"
-            :icon="link.icon"
-            :to="link.href"
-            :aria-label="key === 'original' ? 'View original on X' : 'Open tweet'"
+            :icon="copied ? 'lucide:check' : 'lucide:link'"
+            :aria-label="copied ? 'Link copied' : 'Copy link to tweet'"
+            :ui="{
+              base: 'p-0.5 text-muted'
+            }"
+            @click="copyLink"
+          />
+        </li>
+
+        <li>
+          <UButton
+            variant="link"
+            size="xs"
+            icon="lucide:twitter"
+            :to="tweet.url"
+            aria-label="View original on X"
             target="_blank"
             rel="noopener noreferrer"
             :ui="{
@@ -149,52 +264,39 @@ const sharedMediaHeight = computed(() => {
         :alt="`Media from @${tweet.author.handle}`"
       />
 
-      <p v-if="tweet.text" class="text-base min-w-0" dir="auto">{{ tweet.text }}</p>
+      <BaseLinkedText v-if="tweet.text" class="text-base min-w-0" :parts="textParts" />
     </div>
 
     <template v-else>
-      <p v-if="tweet.text" class="text-base" dir="auto">{{ tweet.text }}</p>
+      <BaseLinkedText v-if="tweet.text" class="text-base" :parts="textParts" />
+
+      <!-- Three or more: a strip with arrows on its edges, as on X. -->
+      <BaseMediaCarousel
+        v-if="mediaLayout === 'carousel'"
+        v-slot="{ item }"
+        :items="tweet.media"
+      >
+        <BaseTweetMedia
+          :item="item"
+          :handle="tweet.author.handle"
+          :class="MEDIA_CLASS.carousel"
+          :style="mediaStyle(item)"
+        />
+      </BaseMediaCarousel>
 
       <div
-        v-if="tweet.media.length"
-        class="flex items-start gap-x-1 overflow-x-auto"
+        v-else-if="mediaLayout"
+        class="flex items-start gap-x-1"
+        :style="pairStyle"
       >
-        <!-- One landscape item can have the row; several share it, so each
-             is capped and they line up at the shortest one's height. -->
-        <template v-for="item in tweet.media" :key="item.id">
-          <!-- A GIF on X is a silent looping video, so it plays itself. -->
-          <!-- Unlike an image, a video has no intrinsic size until it loads
-               (and preload is off), so its aspect ratio comes from the payload
-               and the browser fits it inside the caps the same way.
-               Playback depends on the referrer meta in index.html: see there. -->
-          <video
-            v-if="item.video"
-            class="shrink-0 h-auto w-auto max-h-[400px] bg-black"
-            :class="tweet.media.length > 1 ? 'max-w-[360px]' : 'max-w-full'"
-            :style="{
-              aspectRatio: item.width && item.height ? `${item.width} / ${item.height}` : '16 / 9',
-              ...(sharedMediaHeight ? { height: `${sharedMediaHeight}px` } : {}),
-            }"
-            :src="item.video.src"
-            :poster="item.src"
-            :controls="item.type !== 'animated_gif'"
-            :autoplay="item.type === 'animated_gif'"
-            :loop="item.type === 'animated_gif'"
-            :muted="item.type === 'animated_gif'"
-            playsinline
-            preload="none"
-            :aria-label="`Video from @${tweet.author.handle}`"
-          />
-
-          <img
-            v-else
-            class="shrink-0 max-h-[400px]"
-            :class="tweet.media.length > 1 ? 'max-w-[360px]' : 'max-w-full'"
-            :style="sharedMediaHeight && { height: `${sharedMediaHeight}px`, width: 'auto' }"
-            :src="item.src"
-            :alt="`Media from @${tweet.author.handle}`"
-          />
-        </template>
+        <BaseTweetMedia
+          v-for="item in tweet.media"
+          :key="item.id"
+          :item="item"
+          :handle="tweet.author.handle"
+          :class="MEDIA_CLASS[mediaLayout]"
+          :style="mediaStyle(item)"
+        />
       </div>
     </template>
 

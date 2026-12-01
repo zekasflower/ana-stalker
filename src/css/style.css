@@ -43,9 +43,10 @@ html, body {
   height: 100%;
 }
 
-/* Header + view stack: the view fills whatever the header leaves behind. */
+/* Header + view stack: the view fills whatever the header leaves behind, and
+   grows past the screen when it has more to show, so the page scrolls. */
 #app {
-  height: 100%;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
 }

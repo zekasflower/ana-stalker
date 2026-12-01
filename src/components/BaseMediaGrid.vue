@@ -37,6 +37,7 @@ const tiles = computed(() => {
     >
       <img
         class="size-full object-cover"
+        loading="lazy"
         :src="tile.src"
         :alt="alt"
       />

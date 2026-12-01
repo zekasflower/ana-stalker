@@ -1,8 +1,8 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
-import { fetchProfile, fetchTweets } from '@/api/twitter'
+import { fetchProfile, fetchTweet, fetchTweets } from '@/api/twitter'
 import { useGeneralStore } from '@/stores/general'
 import { compactNumber, monthAndYear } from '@/utils/format'
 
@@ -12,6 +12,7 @@ const store = useGeneralStore()
 const username = computed(() => String(route.params.username ?? ''))
 const profile = computed(() => store.profileFor(username.value))
 const tweets = computed(() => store.tweetsFor(username.value) ?? [])
+const pinned = computed(() => store.pinnedFor(username.value) ?? null)
 const failure = computed(() => store.failureFor(username.value))
 
 /**
@@ -34,10 +35,25 @@ const status = computed(() => {
   return 'ready'
 })
 
+// The tab reads the way X's does, "Name (@handle) / X", with this site's name
+// at the end. Until the profile is here, and once the page is left, it's just
+// the site's name (as in index.html).
+const SITE_NAME = 'Ana Stalker'
+
+watchEffect(() => {
+  const account = profile.value
+
+  document.title = account
+    ? `${account.name || account.handle} (@${account.handle}) / ${SITE_NAME}`
+    : SITE_NAME
+})
+
+onBeforeUnmount(() => { document.title = SITE_NAME })
+
 /** Stands where the tweets would be when there are none to show. */
 const feedNote = computed(() => {
   if (profile.value?.isProtected) return 'These tweets are protected'
-  if (!tweets.value.length) return 'No tweets yet'
+  if (!tweets.value.length && !pinned.value) return 'No tweets yet'
 
   return ''
 })
@@ -53,7 +69,10 @@ const inFlight = new Set()
 
 /** Arriving from the form the profile is already cached; a direct load or a
  *  refresh has to fetch it. Either way it only ever costs one lookup.
- *  The timeline is asked for by account id, so it waits for the profile. */
+ *  The timeline is asked for by account id, so it waits for the profile.
+ *  The pinned tweet is asked for alongside it, and both are stored together,
+ *  so the pin is in place when the feed appears rather than pushing it down
+ *  afterwards. A pin that can't be fetched just isn't shown. */
 async function load(handle) {
   if (!handle) return
 
@@ -71,7 +90,13 @@ async function load(handle) {
     }
 
     if (!account.isProtected && !store.tweetsFor(handle)) {
-      store.setTimeline(handle, await fetchTweets(account.id))
+      const [timeline, pin] = await Promise.all([
+        fetchTweets(account.id),
+        account.pinnedTweetId ? fetchTweet(account.pinnedTweetId).catch(() => null) : null,
+      ])
+
+      store.setPinned(handle, pin)
+      store.setTimeline(handle, timeline)
     }
   } catch (error) {
     store.setFailure(handle, error?.code)
@@ -91,11 +116,11 @@ function tryAgain() {
 }
 
 /*
- * Paging. The tweet column scrolls, not the page, and a sentinel sits after
- * the last tweet. When it comes within reach the next page is fetched and
- * appended, until the API says there is no more.
+ * Paging. The page itself scrolls, so the wheel works wherever the pointer
+ * is, while the profile column stays pinned beside the tweets. A sentinel
+ * sits after the last tweet. When it comes within reach the next page is
+ * fetched and appended, until the API says there is no more.
  */
-const scroller = ref(null)
 const sentinel = ref(null)
 const loadingMore = ref(false)
 // Set when a page fails to arrive. Paging then waits for "Try again" rather
@@ -144,19 +169,19 @@ async function recheckEnd() {
 }
 
 // The feed column only exists while the page is ready, and is built anew
-// each time it comes back, so the observer is set up around whichever one is
-// on the page.
-watch([scroller, sentinel], ([root, target]) => {
+// each time it comes back, so the observer watches whichever sentinel is on
+// the page.
+watch(sentinel, (target) => {
   endWatcher?.disconnect()
   endWatcher = null
 
-  if (!root || !target) return
+  if (!target) return
 
   endWatcher = new IntersectionObserver(
     ([entry]) => { if (entry.isIntersecting) loadMore() },
     // Start a screen or so early, so the next page is usually there before
     // the reader reaches the bottom.
-    { root, rootMargin: '600px 0px' }
+    { rootMargin: '600px 0px' }
   )
   endWatcher.observe(target)
 }, { flush: 'post' })
@@ -168,13 +193,11 @@ const bannerFailed = ref(false)
 
 // Looking someone else up from here reuses this component, so anything that
 // belonged to the last profile is cleared: the button would otherwise still
-// say "Targeting", and a profile already in the store would open scrolled
-// to wherever the previous one was left.
+// say "Targeting". (The router puts the page back at the top.)
 watch(username, () => {
   isTarget.value = false
   bannerFailed.value = false
   loadMoreFailed.value = false
-  if (scroller.value) scroller.value.scrollTop = 0
 
   recheckEnd()
 })
@@ -199,12 +222,12 @@ const tabsUi = {
 </script>
 
 <template>
-  <UContainer class="flex-1 min-h-0 pt-5">
+  <UContainer class="flex-1 flex flex-col pt-5">
     <!-- The profile and its first tweets are on their way. -->
     <div
       v-if="status === 'loading'"
       role="status"
-      class="h-full flex items-center justify-center"
+      class="flex-1 flex items-center justify-center"
     >
       <BaseLogo drawing class="w-16 h-auto" aria-hidden="true" />
       <span class="sr-only">Loading @{{ username }}</span>
@@ -214,7 +237,7 @@ const tabsUi = {
          the form to look up someone else. -->
     <div
       v-else-if="status === 'not-found' || status === 'failed'"
-      class="max-w-150 mx-auto flex flex-col gap-y-6"
+      class="w-full max-w-150 mx-auto flex flex-col gap-y-6"
     >
       <StalkForm variant="mini" />
 
@@ -236,8 +259,10 @@ const tabsUi = {
       </div>
     </div>
 
-    <div v-else class="flex gap-x-6 h-full w-full">
-      <div class="w-[375px] shrink-0 space-y-3">
+    <div v-else class="flex items-start gap-x-6 w-full">
+      <!-- Stays where it starts, just under the header, while the page
+           scrolls the tweets past it. -->
+      <div class="w-[375px] shrink-0 space-y-3 sticky top-[calc(var(--ui-header-height)+1.25rem)]">
         <header>
           <img
             v-if="profile?.banner && !bannerFailed"
@@ -287,7 +312,8 @@ const tabsUi = {
             <p class="text-muted">@{{ username }}</p>
           </div>
 
-          <p v-if="profile?.bio" dir="auto">{{ profile.bio }}</p>
+          <!-- Profiles fetched before bios were split into parts have only `bio`. -->
+          <BaseLinkedText v-if="profile?.bio" :parts="profile.bioParts ?? [{ text: profile.bio }]" />
 
           <div
             v-if="profile?.location || profile?.website"
@@ -345,11 +371,12 @@ const tabsUi = {
           />
         </div>
       </div>
-      <div
-        ref="scroller"
-        class="grow flex flex-col gap-y-6 h-full overflow-y-auto pb-16"
-      >
+      <!-- min-w-0 lets a wide row of media scroll inside its tweet instead of
+           stretching the column. -->
+      <div class="grow min-w-0 flex flex-col gap-y-6 pb-16">
         <StalkForm variant="mini" />
+
+        <BaseTweet v-if="pinned" :tweet="pinned" variant="pinned" />
 
         <p v-if="feedNote" class="pt-12 text-center text-sm text-muted">
           {{ feedNote }}

@@ -19,16 +19,34 @@ export function monthAndYear(iso) {
   return Number.isNaN(date.getTime()) ? '' : monthYear.format(date)
 }
 
+const dayMonth = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
 const dayMonthYear = new Intl.DateTimeFormat('en', {
   month: 'short',
   day: 'numeric',
   year: 'numeric',
 })
 
-/** X sends "Sun Aug 30 18:30:13 +0000 2026" -> "Aug 30, 2026" */
-export function tweetDate(value) {
+/**
+ * When a tweet was posted, the way X writes it in a feed: how long ago for
+ * the last day ("45s", "12m", "3h"), the day for this year ("Aug 30"), and
+ * the year as well for anything older ("Aug 30, 2025").
+ * X sends dates like "Sun Aug 30 18:30:13 +0000 2026".
+ */
+export function tweetDate(value, now = new Date()) {
   if (!value) return ''
 
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : dayMonthYear.format(date)
+  if (Number.isNaN(date.getTime())) return ''
+
+  // A clock running slightly behind X's would make a new tweet look like it
+  // is from the future, so anything under a second counts as one.
+  const seconds = Math.max(1, Math.floor((now - date) / 1000))
+
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 60 * 60) return `${Math.floor(seconds / 60)}m`
+  if (seconds < 24 * 60 * 60) return `${Math.floor(seconds / 3600)}h`
+
+  return date.getFullYear() === now.getFullYear()
+    ? dayMonth.format(date)
+    : dayMonthYear.format(date)
 }
