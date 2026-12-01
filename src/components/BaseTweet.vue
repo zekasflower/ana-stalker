@@ -4,19 +4,26 @@ import { useRoute } from 'vue-router'
 
 import { useNow } from '@/composables/useNow'
 import { useOpenOnClick } from '@/composables/useOpenOnClick'
+import { isRtl } from '@/utils/direction'
 import { compactNumber, tweetDate } from '@/utils/format'
 
 const props = defineProps({
   tweet: { type: Object, required: true },
   /**
-   * own    — the target's own tweet: no author line, no frame.
-   * repost — someone else's tweet they reposted: framed, badged, author shown.
-   * pinned — the tweet they pinned: framed like a repost, with a "Pinned"
-   *          badge in place of the repost one.
-   * quoted — the tweet being quoted: framed, author shown, no engagement row.
+   * own    — the target's own tweet: no author line.
+   * repost — someone else's tweet they reposted: author shown, under a
+   *          "Reposted" row.
+   * pinned — the tweet they pinned: the same, under a "Pinned" row.
+   * quoted — the tweet being quoted: author shown, no engagement row, set
+   *          off by a line on the side its text starts from.
    * byline — on a tweet's page, a reply, or the tweet itself when someone
    *          other than the profile wrote it: author shown, with the
-   *          engagement row, unframed.
+   *          engagement row.
+   *
+   * None is boxed: the design's frame read as noise, and a line over a
+   * repost opened a block that never closed. So reposts and the pin say what
+   * they are on a row above, with two small corners marking where the tweet
+   * starts and ends, and a quote gets one line, like a thread in the feed.
    */
   variant: { type: String, default: 'own' },
   /**
@@ -26,7 +33,7 @@ const props = defineProps({
    */
   compact: { type: Boolean, default: false },
   /**
-   * A faint wash in the frame's colour, so it can be found among the tweets
+   * A faint wash in the lines' colour, so it can be found among the tweets
    * around it: on a tweet's page, the tweet the page is for, once the
    * conversation above it pushes it down.
    */
@@ -34,7 +41,19 @@ const props = defineProps({
 })
 
 const showsAuthor = computed(() => props.variant !== 'own')
-const isFramed = computed(() => ['repost', 'pinned', 'quoted'].includes(props.variant))
+
+const BADGES = {
+  repost: { icon: 'lucide:repeat-2', label: 'Reposted' },
+  // Pinned the stalker's way: a dagger through a rose.
+  pinned: { icon: 'game-icons:dagger-rose', label: 'Pinned' },
+}
+
+const badge = computed(() => BADGES[props.variant] ?? null)
+
+// A quote's line goes where its text starts: the right for Arabic.
+const quoteLine = computed(() => (
+  isRtl(props.tweet.parts) ? 'border-r pr-3' : 'border-l pl-3'
+))
 
 // Worked out against a running clock, so "3m" doesn't stand still while the
 // page stays open. It redraws only when the wording itself changes.
@@ -196,179 +215,179 @@ const MEDIA_CLASS = {
   <section
     class="flex flex-col gap-y-1"
     :class="[
-      isFramed && 'relative border border-oil/30 dark:border-zinc-700 p-3',
+      variant === 'quoted' && ['mt-2 border-oil/30 dark:border-zinc-700', quoteLine],
       highlighted && 'p-3 bg-oil/5 dark:bg-zinc-700/20',
       opensPage && 'cursor-pointer [&_img]:cursor-default [&_video]:cursor-default'
     ]"
     data-tweet
     v-on="openOnClick"
   >
-
-    <!-- Sits on the frame's top edge, in the page colour, so the border
-         breaks around it. -->
-    <UIcon
-      v-if="variant === 'repost'"
-      name="lucide:repeat-2"
-      class="size-4 box-content p-0.5 absolute bg-secondary -top-[11px] left-[3px]"
-    />
-
-    <p
-      v-else-if="variant === 'pinned'"
-      class="flex items-center gap-x-1 p-0.5 absolute bg-secondary -top-[11px] left-[3px] text-xs leading-4 font-medium"
-    >
-      <!-- Pinned the stalker's way: a dagger through a rose. -->
-      <UIcon name="game-icons:dagger-rose" class="size-4" />
-      Pinned
+    <!-- What it is, on a small, muted row of its own above whose it is. -->
+    <p v-if="badge" class="flex items-center gap-x-1 text-xs leading-4 font-medium text-muted">
+      <UIcon :name="badge.icon" class="size-4" />
+      {{ badge.label }}
     </p>
 
-    <header class="flex items-center justify-between gap-x-3">
-      <div v-if="showsAuthor" class="flex items-center gap-x-1.5 min-w-0">
-        <UAvatar
-          :src="tweet.author.avatar ?? undefined"
-          :alt="tweet.author.name"
-          :ui="{ root: 'size-7 shrink-0' }"
-        />
+    <!-- Under the row, two corners in the lines' colour mark where the tweet
+         starts and ends: the design's frame cut down to its ends. They sit
+         just outside the text, so it lines up with the tweets around it, and
+         reach at most halfway down a short one, so they never meet. -->
+    <div class="flex flex-col gap-y-1" :class="badge && 'relative -mx-2 p-2'">
+      <template v-if="badge">
+        <span class="absolute top-0 left-0 size-20 max-h-1/2 border-t border-l border-oil/30 dark:border-zinc-700" aria-hidden="true" />
+        <span class="absolute bottom-0 right-0 size-20 max-h-1/2 border-b border-r border-oil/30 dark:border-zinc-700" aria-hidden="true" />
+      </template>
 
-        <p class="text-sm truncate">
-          <span class="font-semibold text-default">{{ tweet.author.name }}</span>
-          <span class="text-muted">
-            @{{ tweet.author.handle }} ·
-            <RouterLink :to="pagePath" class="hover:underline">{{ posted }}</RouterLink>
-          </span>
-        </p>
-      </div>
-
-      <!-- Like X's timestamp, the date opens the tweet's page. -->
-      <RouterLink
-        v-else
-        :to="pagePath"
-        class="text-xs text-muted hover:underline"
-      >
-        {{ posted }}
-      </RouterLink>
-
-      <ul
-        v-if="showsStats"
-        class="flex items-center gap-x-2 text-muted shrink-0"
-      >
-
-        <li v-for="stat in stats" :key="stat.key">
-          <!-- The replies are on the tweet's page, so their count opens it. -->
-          <UButton
-            v-if="stat.key === 'replies'"
-            variant="link"
-            size="xs"
-            :icon="stat.icon"
-            :label="stat.value ? compactNumber(stat.value) : undefined"
-            :to="pagePath"
-            :aria-label="stat.value ? `${compactNumber(stat.value)} replies` : 'Replies'"
-            :ui="{
-              base: 'p-0.5 text-muted'
-            }"
+      <header class="flex items-center justify-between gap-x-3">
+        <div v-if="showsAuthor" class="flex items-center gap-x-1.5 min-w-0">
+          <UAvatar
+            :src="tweet.author.avatar ?? undefined"
+            :alt="tweet.author.name"
+            :ui="{ root: 'size-7 shrink-0' }"
           />
 
-          <span v-else class="flex items-center gap-x-1 p-0.5">
-            <UIcon :name="stat.icon" class="size-4" />
-            <!-- Like X, a count of nothing is just the icon. -->
-            <span v-if="stat.value" v-text="compactNumber(stat.value)" class="text-xs font-medium" />
-          </span>
-        </li>
+          <p class="text-sm truncate">
+            <span class="font-semibold text-default">{{ tweet.author.name }}</span>
+            <span class="text-muted">
+              @{{ tweet.author.handle }} ·
+              <RouterLink :to="pagePath" class="hover:underline">{{ posted }}</RouterLink>
+            </span>
+          </p>
+        </div>
 
-        <li>
-          <UButton
-            variant="link"
-            size="xs"
-            icon="lucide:bookmark"
-            :aria-label="isBookmarked ? 'Remove bookmark' : 'Bookmark'"
-            :aria-pressed="isBookmarked"
-            :ui="{
-              base: 'p-0.5 text-muted',
-              leadingIcon: isBookmarked && '*:stroke-primary *:fill-primary'
-            }"
-            @click="isBookmarked = !isBookmarked"
-          />
-        </li>
+        <!-- Like X's timestamp, the date opens the tweet's page. -->
+        <RouterLink
+          v-else
+          :to="pagePath"
+          class="text-xs text-muted hover:underline"
+        >
+          {{ posted }}
+        </RouterLink>
 
-        <li>
-          <UButton
-            variant="link"
-            size="xs"
-            :icon="copied ? 'lucide:check' : 'lucide:link'"
-            :aria-label="copied ? 'Link copied' : 'Copy link to tweet'"
-            :ui="{
-              base: 'p-0.5 text-muted'
-            }"
-            @click="copyLink"
-          />
-        </li>
+        <ul
+          v-if="showsStats"
+          class="flex items-center gap-x-2 text-muted shrink-0"
+        >
 
-        <li>
-          <UButton
-            variant="link"
-            size="xs"
-            icon="lucide:twitter"
-            :to="tweet.url"
-            aria-label="View original on X"
-            target="_blank"
-            rel="noopener noreferrer"
-            :ui="{
-              base: 'p-0.5 text-muted'
-            }"
-          />
-        </li>
-      </ul>
-    </header>
+          <li v-for="stat in stats" :key="stat.key">
+            <!-- The replies are on the tweet's page, so their count opens it. -->
+            <UButton
+              v-if="stat.key === 'replies'"
+              variant="link"
+              size="xs"
+              :icon="stat.icon"
+              :label="stat.value ? compactNumber(stat.value) : undefined"
+              :to="pagePath"
+              :aria-label="stat.value ? `${compactNumber(stat.value)} replies` : 'Replies'"
+              :ui="{
+                base: 'p-0.5 text-muted'
+              }"
+            />
 
-    <div
-      v-if="compact && tweet.media.length"
-      class="flex items-start gap-x-3"
-    >
-      <BaseMediaGrid
-        :media="tweet.media"
-        :alt="`Media from @${tweet.author.handle}`"
-      />
+            <span v-else class="flex items-center gap-x-1 p-0.5">
+              <UIcon :name="stat.icon" class="size-4" />
+              <!-- Like X, a count of nothing is just the icon. -->
+              <span v-if="stat.value" v-text="compactNumber(stat.value)" class="text-xs font-medium" />
+            </span>
+          </li>
 
-      <BaseLinkedText v-if="tweet.parts.length" class="text-base min-w-0" :parts="tweet.parts" />
-    </div>
+          <li>
+            <UButton
+              variant="link"
+              size="xs"
+              icon="lucide:bookmark"
+              :aria-label="isBookmarked ? 'Remove bookmark' : 'Bookmark'"
+              :aria-pressed="isBookmarked"
+              :ui="{
+                base: 'p-0.5 text-muted',
+                leadingIcon: isBookmarked && '*:stroke-primary *:fill-primary'
+              }"
+              @click="isBookmarked = !isBookmarked"
+            />
+          </li>
 
-    <template v-else>
-      <BaseLinkedText v-if="tweet.parts.length" class="text-base" :parts="tweet.parts" />
+          <li>
+            <UButton
+              variant="link"
+              size="xs"
+              :icon="copied ? 'lucide:check' : 'lucide:link'"
+              :aria-label="copied ? 'Link copied' : 'Copy link to tweet'"
+              :ui="{
+                base: 'p-0.5 text-muted'
+              }"
+              @click="copyLink"
+            />
+          </li>
 
-      <!-- Three or more: a strip with arrows on its edges, as on X. -->
-      <BaseMediaCarousel
-        v-if="mediaLayout === 'carousel'"
-        v-slot="{ item }"
-        :items="tweet.media"
-      >
-        <BaseTweetMedia
-          :item="item"
-          :handle="tweet.author.handle"
-          :class="MEDIA_CLASS.carousel"
-          :style="mediaStyle(item)"
-        />
-      </BaseMediaCarousel>
+          <li>
+            <UButton
+              variant="link"
+              size="xs"
+              icon="lucide:twitter"
+              :to="tweet.url"
+              aria-label="View original on X"
+              target="_blank"
+              rel="noopener noreferrer"
+              :ui="{
+                base: 'p-0.5 text-muted'
+              }"
+            />
+          </li>
+        </ul>
+      </header>
 
       <div
-        v-else-if="mediaLayout"
-        class="flex items-start gap-x-1"
-        :style="pairStyle"
+        v-if="compact && tweet.media.length"
+        class="flex items-start gap-x-3"
       >
-        <BaseTweetMedia
-          v-for="item in tweet.media"
-          :key="item.id"
-          :item="item"
-          :handle="tweet.author.handle"
-          :class="MEDIA_CLASS[mediaLayout]"
-          :style="mediaStyle(item)"
+        <BaseMediaGrid
+          :media="tweet.media"
+          :alt="`Media from @${tweet.author.handle}`"
         />
-      </div>
-    </template>
 
-    <BaseTweet
-      v-if="tweet.quoted"
-      :tweet="tweet.quoted"
-      variant="quoted"
-      :compact="tweet.media.length > 0"
-    />
+        <BaseLinkedText v-if="tweet.parts.length" class="text-base min-w-0" :parts="tweet.parts" />
+      </div>
+
+      <template v-else>
+        <BaseLinkedText v-if="tweet.parts.length" class="text-base" :parts="tweet.parts" />
+
+        <!-- Three or more: a strip with arrows on its edges, as on X. -->
+        <BaseMediaCarousel
+          v-if="mediaLayout === 'carousel'"
+          v-slot="{ item }"
+          :items="tweet.media"
+        >
+          <BaseTweetMedia
+            :item="item"
+            :handle="tweet.author.handle"
+            :class="MEDIA_CLASS.carousel"
+            :style="mediaStyle(item)"
+          />
+        </BaseMediaCarousel>
+
+        <div
+          v-else-if="mediaLayout"
+          class="flex items-start gap-x-1"
+          :style="pairStyle"
+        >
+          <BaseTweetMedia
+            v-for="item in tweet.media"
+            :key="item.id"
+            :item="item"
+            :handle="tweet.author.handle"
+            :class="MEDIA_CLASS[mediaLayout]"
+            :style="mediaStyle(item)"
+          />
+        </div>
+      </template>
+
+      <!-- Like X, a quoted tweet doesn't show what it quotes in turn. -->
+      <BaseTweet
+        v-if="tweet.quoted && variant !== 'quoted'"
+        :tweet="tweet.quoted"
+        variant="quoted"
+        :compact="tweet.media.length > 0"
+      />
+    </div>
   </section>
 </template>

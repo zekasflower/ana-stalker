@@ -1,24 +1,10 @@
-<script>
-// Lookups that are out, by what they're for. Kept outside the component so
-// leaving a tweet and coming back mid-lookup waits on the first one instead
-// of asking again.
-const pending = new Map()
-
-function once(key, lookup) {
-  if (!pending.has(key)) {
-    pending.set(key, lookup().finally(() => pending.delete(key)))
-  }
-
-  return pending.get(key)
-}
-</script>
-
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { fetchConversation, fetchTweet } from '@/api/twitter'
 import { useGeneralStore } from '@/stores/general'
+import { once } from '@/utils/once'
 
 const props = defineProps({
   tweetId: { type: String, required: true },

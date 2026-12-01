@@ -13,9 +13,9 @@ const props = defineProps({
    * own    — the target's own tweet.
    * repost — someone else's tweet they reposted.
    * pinned — the tweet they pinned.
-   * The list badges the last two on the tweet's frame. A card has no frame,
-   * so the badge's icon stands before the date, the way the design shows a
-   * repost.
+   * The list says which on a row above the tweet. A card has no room for
+   * it, so the badge's icon stands before the date, the way the design shows
+   * a repost.
    */
   variant: { type: String, default: 'own' },
 })

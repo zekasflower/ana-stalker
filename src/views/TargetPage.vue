@@ -89,7 +89,7 @@ const feed = computed(() => (
 /**
  * The list's entries: a tweet on its own, or the parts of a thread the
  * timeline sent (its first tweet and its latest ones, as X lists them), kept
- * together in thread order so they read as one.
+ * together in thread order. FeedThread fills in the middle.
  */
 const feedGroups = computed(() => {
   const groups = []
@@ -568,21 +568,16 @@ const tabsUi = {
             />
           </div>
 
-          <!-- A thread's parts sit as close as on the tweet's page; whole
-               entries keep the list's wider spacing. -->
           <template v-else-if="view === 'list'">
-            <div
-              v-for="group in feedGroups"
-              :key="group[0].id"
-              class="flex flex-col gap-y-4"
-            >
+            <template v-for="group in feedGroups" :key="group[0].id">
+              <FeedThread v-if="group.length > 1" :parts="group" />
+
               <BaseTweet
-                v-for="item in group"
-                :key="item.id"
-                :tweet="item.retweeted ?? item"
-                :variant="item.retweeted ? 'repost' : 'own'"
+                v-else
+                :tweet="group[0].retweeted ?? group[0]"
+                :variant="group[0].retweeted ? 'repost' : 'own'"
               />
-            </div>
+            </template>
         </template>
 
         <!-- Watched by the observer above: in reach means fetch the next page.

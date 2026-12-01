@@ -263,7 +263,9 @@ function normalizeAuthor(author) {
  * level deep in practice.
  */
 function normalizeTweet(raw, depth = 0) {
-  if (!raw || depth > 2) return null
+  // A tweet nested deep enough (what a quoted tweet quotes) can come as its
+  // id alone, with no author or text: nothing to show.
+  if (!raw || depth > 2 || !raw.author?.userName) return null
 
   const parts = tweetParts(raw)
 
