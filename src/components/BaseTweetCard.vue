@@ -1,7 +1,9 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 import { useNow } from '@/composables/useNow'
+import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { tweetDate } from '@/utils/format'
 
 const props = defineProps({
@@ -36,12 +38,26 @@ const parts = computed(() => (
 ))
 
 const isBookmarked = ref(false)
+
+// The tweet's page, opened from the date and placed as in the list
+// (BaseTweet).
+const route = useRoute()
+const pagePath = computed(() => (
+  `/target/${route.params.username || props.tweet.author.handle}/tweet/${props.tweet.id}`
+))
+
+// So does anywhere on the card its parts leave free, as in the list.
+const openOnClick = useOpenOnClick(pagePath)
 </script>
 
 <!-- A tweet in the grid view: its date and two of the list's buttons over a
      picture of a fixed shape, or over five lines of its text. -->
 <template>
-  <section class="flex flex-col gap-y-1 min-w-0">
+  <section
+    class="flex flex-col gap-y-1 min-w-0 cursor-pointer [&_img]:cursor-default"
+    data-tweet
+    v-on="openOnClick"
+  >
     <header class="flex items-center justify-between gap-x-2">
       <!-- The badge keeps the text colour, as in the list and the design;
            only the date is muted. -->
@@ -53,7 +69,9 @@ const isBookmarked = ref(false)
           role="img"
           :aria-label="badge.label"
         />
-        <span class="text-xs text-muted truncate">{{ posted }}</span>
+        <RouterLink :to="pagePath" class="text-xs text-muted truncate hover:underline">
+          {{ posted }}
+        </RouterLink>
       </div>
 
       <div class="flex items-center gap-x-2 shrink-0">

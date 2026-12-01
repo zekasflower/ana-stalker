@@ -21,6 +21,33 @@ function addPage(feeds, handle, { tweets, nextCursor }) {
   }
 }
 
+/**
+ * A tweet wherever the store already has it: fetched on its own, pinned, in
+ * a feed, a thread or among replies, or reposted or quoted by one of those.
+ * Null when it is nowhere, and the tweet's page has to fetch it.
+ */
+function findTweet(state, id) {
+  if (state.tweets[id]) return state.tweets[id]
+
+  const lists = [
+    Object.values(state.pinned),
+    ...[state.timelines, state.media, state.replies]
+      .flatMap(group => Object.values(group).map(feed => feed.tweets)),
+    // The threads around the tweets whose pages were opened.
+    ...Object.values(state.replies).flatMap(page => [page.above ?? [], page.below ?? []]),
+  ]
+
+  for (const list of lists) {
+    for (const tweet of list) {
+      for (const candidate of [tweet, tweet.retweeted, tweet.quoted, tweet.retweeted?.quoted]) {
+        if (candidate && String(candidate.id) === id) return candidate
+      }
+    }
+  }
+
+  return null
+}
+
 export const useGeneralStore = defineStore('general', {
 
   state: () => ({
@@ -40,6 +67,13 @@ export const useGeneralStore = defineStore('general', {
     // handle (lowercased) -> the account's pinned tweet. Nothing here when it
     // has none or it couldn't be fetched.
     pinned: {},
+    // tweet id -> a tweet fetched on its own, for a tweet's page opened
+    // straight from its address. One reached from a feed is found there.
+    tweets: {},
+    // tweet id -> { above, below, tweets, nextCursor }: the rest of its
+    // thread, and the first page of its replies, the only one its page shows
+    // (fetchConversation).
+    replies: {},
     // What was actually typed, plus the handle it resolved to, so the form
     // can show the wording back rather than the bare handle.
     query: { raw: '', handle: '' },
@@ -62,6 +96,11 @@ export const useGeneralStore = defineStore('general', {
     failureFor: (state) => (handle) => state.failures[handle.toLowerCase()] ?? null,
 
     pinnedFor: (state) => (handle) => state.pinned[handle.toLowerCase()] ?? null,
+
+    tweetFor: (state) => (id) => findTweet(state, String(id)),
+
+    // Null until the replies have arrived.
+    repliesFor: (state) => (id) => state.replies[String(id)] ?? null,
 
     // Only hand the raw text back for the handle it produced, so an unrelated
     // profile never shows someone else's search.
@@ -90,6 +129,14 @@ export const useGeneralStore = defineStore('general', {
 
     setPinned(handle, tweet) {
       this.pinned[handle.toLowerCase()] = tweet
+    },
+
+    setTweet(tweet) {
+      this.tweets[String(tweet.id)] = tweet
+    },
+
+    setReplies(id, page) {
+      this.replies[String(id)] = page
     },
 
     setTimeline(handle, { tweets, nextCursor }) {

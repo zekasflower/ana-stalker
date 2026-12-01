@@ -1,7 +1,9 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue';
+import { useRoute } from 'vue-router'
 
 import { useNow } from '@/composables/useNow'
+import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { compactNumber, tweetDate } from '@/utils/format'
 
 const props = defineProps({
@@ -12,6 +14,9 @@ const props = defineProps({
    * pinned — the tweet they pinned: framed like a repost, with a "Pinned"
    *          badge in place of the repost one.
    * quoted — the tweet being quoted: framed, author shown, no engagement row.
+   * byline — on a tweet's page, a reply, or the tweet itself when someone
+   *          other than the profile wrote it: author shown, with the
+   *          engagement row, unframed.
    */
   variant: { type: String, default: 'own' },
   /**
@@ -20,9 +25,16 @@ const props = defineProps({
    * sets of images don't compete.
    */
   compact: { type: Boolean, default: false },
+  /**
+   * A faint wash in the frame's colour, so it can be found among the tweets
+   * around it: on a tweet's page, the tweet the page is for, once the
+   * conversation above it pushes it down.
+   */
+  highlighted: { type: Boolean, default: false },
 })
 
-const isOwn = computed(() => props.variant === 'own')
+const showsAuthor = computed(() => props.variant !== 'own')
+const isFramed = computed(() => ['repost', 'pinned', 'quoted'].includes(props.variant))
 
 // Worked out against a running clock, so "3m" doesn't stand still while the
 // page stays open. It redraws only when the wording itself changes.
@@ -39,14 +51,21 @@ const stats = computed(() => [
 ])
 
 /**
- * The tweet's address on this site, for sharing. Nothing answers it yet: the
- * tweet page is still to be built, and until then the router sends it home.
- * It sits under the author's profile, the way X puts it under theirs.
+ * The tweet's page on this site: the tweet and its replies. The date and the
+ * reply count open it, and the link button copies its full address for
+ * sharing. It sits under the profile it is opened from, whoever wrote it, so
+ * a repost's replies are read without leaving the target; elsewhere, under
+ * its author's.
  */
-const ownLink = computed(() => new URL(
-  `/target/${props.tweet.author.handle}/tweet/${props.tweet.id}`,
-  window.location.origin
-).href)
+const route = useRoute()
+const pagePath = computed(() => (
+  `/target/${route.params.username || props.tweet.author.handle}/tweet/${props.tweet.id}`
+))
+const ownLink = computed(() => new URL(pagePath.value, window.location.origin).href)
+
+// Anywhere on it opens the page too, except on the page itself.
+const opensPage = computed(() => String(route.params.tweetId ?? '') !== String(props.tweet.id))
+const openOnClick = useOpenOnClick(pagePath, opensPage)
 
 // The link icon turns into a check for a moment once the link is copied.
 const COPIED_FOR_MS = 1500
@@ -172,9 +191,17 @@ const MEDIA_CLASS = {
 </script>
 
 <template>
+  <!-- Opens its page from anywhere free (useOpenOnClick). Media keeps the
+       plain pointer: a click there is for the media. -->
   <section
     class="flex flex-col gap-y-1"
-    :class="!isOwn && 'relative border border-oil/30 dark:border-zinc-700 p-3'"
+    :class="[
+      isFramed && 'relative border border-oil/30 dark:border-zinc-700 p-3',
+      highlighted && 'p-3 bg-oil/5 dark:bg-zinc-700/20',
+      opensPage && 'cursor-pointer [&_img]:cursor-default [&_video]:cursor-default'
+    ]"
+    data-tweet
+    v-on="openOnClick"
   >
 
     <!-- Sits on the frame's top edge, in the page colour, so the border
@@ -195,7 +222,7 @@ const MEDIA_CLASS = {
     </p>
 
     <header class="flex items-center justify-between gap-x-3">
-      <div v-if="!isOwn" class="flex items-center gap-x-1.5 min-w-0">
+      <div v-if="showsAuthor" class="flex items-center gap-x-1.5 min-w-0">
         <UAvatar
           :src="tweet.author.avatar ?? undefined"
           :alt="tweet.author.name"
@@ -204,25 +231,47 @@ const MEDIA_CLASS = {
 
         <p class="text-sm truncate">
           <span class="font-semibold text-default">{{ tweet.author.name }}</span>
-          <span class="text-muted"> @{{ tweet.author.handle }} · {{ posted }}</span>
+          <span class="text-muted">
+            @{{ tweet.author.handle }} ·
+            <RouterLink :to="pagePath" class="hover:underline">{{ posted }}</RouterLink>
+          </span>
         </p>
       </div>
 
-      <span v-else class="text-xs text-muted">{{ posted }}</span>
+      <!-- Like X's timestamp, the date opens the tweet's page. -->
+      <RouterLink
+        v-else
+        :to="pagePath"
+        class="text-xs text-muted hover:underline"
+      >
+        {{ posted }}
+      </RouterLink>
 
       <ul
         v-if="showsStats"
         class="flex items-center gap-x-2 text-muted shrink-0"
       >
 
-        <li
-          v-for="stat in stats"
-          :key="stat.key"
-          class="flex items-center gap-x-1 p-0.5"
-        >
-          <UIcon :name="stat.icon" class="size-4" />
-          <!-- Like X, a count of nothing is just the icon. -->
-          <span v-if="stat.value" v-text="compactNumber(stat.value)" class="text-xs font-medium" />
+        <li v-for="stat in stats" :key="stat.key">
+          <!-- The replies are on the tweet's page, so their count opens it. -->
+          <UButton
+            v-if="stat.key === 'replies'"
+            variant="link"
+            size="xs"
+            :icon="stat.icon"
+            :label="stat.value ? compactNumber(stat.value) : undefined"
+            :to="pagePath"
+            :aria-label="stat.value ? `${compactNumber(stat.value)} replies` : 'Replies'"
+            :ui="{
+              base: 'p-0.5 text-muted'
+            }"
+          />
+
+          <span v-else class="flex items-center gap-x-1 p-0.5">
+            <UIcon :name="stat.icon" class="size-4" />
+            <!-- Like X, a count of nothing is just the icon. -->
+            <span v-if="stat.value" v-text="compactNumber(stat.value)" class="text-xs font-medium" />
+          </span>
         </li>
 
         <li>

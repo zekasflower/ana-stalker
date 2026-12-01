@@ -280,6 +280,13 @@ function normalizeTweet(raw, depth = 0) {
       likes: raw.likeCount ?? 0,
       views: raw.viewCount ?? 0,
     },
+    // What it answers, if anything. An author answering themselves is
+    // writing a thread, and this tweet carries one on. Every tweet of a
+    // thread shares its first tweet's conversation.
+    conversation: raw.conversationId ? String(raw.conversationId) : null,
+    inReplyTo: raw.inReplyToId ? String(raw.inReplyToId) : null,
+    continuesThread: Boolean(raw.inReplyToId) && raw.inReplyToUserId != null
+      && String(raw.inReplyToUserId) === String(raw.author?.id),
     retweeted: normalizeTweet(raw.retweeted_tweet, depth + 1),
     quoted: normalizeTweet(raw.quoted_tweet, depth + 1),
   }
@@ -374,6 +381,73 @@ export async function fetchMedia(handle, { cursor } = {}) {
   const body = await request(`/tweet/advanced_search?${params}`)
 
   return toPage(body.tweets, body, cursor)
+}
+
+// Far more than the endpoint sends at once, so only a malformed payload (one
+// that loops) gets cut off.
+const THREAD_MAX = 100
+
+/**
+ * What the tweet's page shows around the tweet, from one lookup: the
+ * conversation above it, the rest of its thread and the first page of
+ * replies, ranked the way X ranks them by default. The page sends the reader
+ * to X for the replies past that.
+ *
+ * The endpoint sends it all as plain tweets: the conversation above the
+ * tweet, the tweet itself, its author's thread below it, the replies, and
+ * the odd ad or unrelated tweet. So the conversation is followed link by
+ * link:
+ *
+ * above — what a reply answers, what that answers, and so on up to the
+ *         tweet that started it all, which comes first. It covers whoever
+ *         wrote them, the author's own thread included.
+ * below — the author's answer to this tweet, their answer to that, and so
+ *         on to the end of their thread.
+ * tweets — everyone else's replies to this tweet.
+ *
+ * `above` is empty for a tweet that answers nothing, and `below` for one
+ * its author didn't carry on. A link the payload lacks (a deleted tweet, or
+ * a locked account's) ends `above` there.
+ */
+export async function fetchConversation(tweet) {
+  const params = new URLSearchParams({ tweetId: tweet.id, queryType: 'Relevance' })
+  const body = await request(`/tweet/replies/v2?${params}`)
+
+  const all = (body.tweets ?? []).filter(Boolean)
+  const byId = new Map(all.map(raw => [String(raw.id), raw]))
+  const handle = tweet.author.handle.toLowerCase()
+  const isAuthors = raw => raw?.author?.userName?.toLowerCase() === handle
+  const seen = new Set([String(tweet.id)])
+
+  const above = []
+  let parent = tweet.inReplyTo ? byId.get(tweet.inReplyTo) : null
+
+  while (parent && !seen.has(String(parent.id)) && above.length < THREAD_MAX) {
+    seen.add(String(parent.id))
+    above.unshift(parent)
+    parent = byId.get(String(parent.inReplyToId))
+  }
+
+  const below = []
+  let current = String(tweet.id)
+
+  while (below.length < THREAD_MAX) {
+    const next = all.find(raw => String(raw.inReplyToId) === current && isAuthors(raw))
+    if (!next || seen.has(String(next.id))) break
+
+    seen.add(String(next.id))
+    below.push(next)
+    current = String(next.id)
+  }
+
+  const answers = all.filter(raw => String(raw.inReplyToId) === String(tweet.id) && raw !== below[0])
+  const normalized = list => list.map(raw => normalizeTweet(raw)).filter(Boolean)
+
+  return {
+    ...toPage(answers, body),
+    above: normalized(above),
+    below: normalized(below),
+  }
 }
 
 /** A page of tweets as the store keeps it. `nextCursor` is null at the end. */

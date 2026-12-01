@@ -3,6 +3,25 @@ import * as v from 'valibot'
 
 import { accountSchema } from '@/utils/handle'
 
+/**
+ * A typed or pasted address skips the form, so the form's check runs here
+ * too: anything that can't be a handle goes home instead of spending a
+ * lookup, and "@name" settles on the bare handle.
+ */
+function checkHandle(to) {
+  const result = v.safeParse(accountSchema, to.params.username)
+
+  if (!result.success) return '/'
+
+  if (result.output !== to.params.username) {
+    return { name: to.name, params: { ...to.params, username: result.output }, replace: true }
+  }
+}
+
+// One component for both, so moving between a profile's feed and one of its
+// tweets keeps the profile on screen instead of building the page again.
+const TargetPage = () => import('@/views/TargetPage.vue')
+
 const routes = [
   {
     path: '/',
@@ -12,19 +31,17 @@ const routes = [
   {
     path: '/target/:username',
     name: 'target',
-    component: () => import('@/views/TargetPage.vue'),
-    // A typed or pasted address skips the form, so the form's check runs
-    // here too: anything that can't be a handle goes home instead of
-    // spending a lookup, and "@name" settles on the bare handle.
-    beforeEnter(to) {
-      const result = v.safeParse(accountSchema, to.params.username)
+    component: TargetPage,
+    beforeEnter: checkHandle,
+  },
 
-      if (!result.success) return '/'
-
-      if (result.output !== to.params.username) {
-        return { name: 'target', params: { username: result.output }, replace: true }
-      }
-    },
+  // A tweet and its replies, beside the profile it was opened from.
+  // Anything but a number for the id goes home with the other bad addresses.
+  {
+    path: '/target/:username/tweet/:tweetId(\\d+)',
+    name: 'tweet',
+    component: TargetPage,
+    beforeEnter: checkHandle,
   },
 
   {

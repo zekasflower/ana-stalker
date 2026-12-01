@@ -13,16 +13,20 @@ const view = ref('list')
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch, watchEffect } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import { fetchMedia, fetchProfile, fetchTweet, fetchTweets } from '@/api/twitter'
 import { useGeneralStore } from '@/stores/general'
 import { compactNumber, monthAndYear } from '@/utils/format'
 
 const route = useRoute()
+const router = useRouter()
 const store = useGeneralStore()
 
 const username = computed(() => String(route.params.username ?? ''))
+// Set on a tweet's page: the profile stays beside it, and the tweet and its
+// replies stand where the feed would (TweetDetail).
+const tweetId = computed(() => (route.params.tweetId ? String(route.params.tweetId) : null))
 const profile = computed(() => store.profileFor(username.value))
 const tweets = computed(() => store.tweetsFor(username.value) ?? [])
 const pinned = computed(() => store.pinnedFor(username.value))
@@ -33,7 +37,8 @@ const failure = computed(() => store.failureFor(username.value))
  *
  *   loading    the profile or its first page of tweets is still on its way
  *   ready      both are here. A protected account's tweets can't be read,
- *              so for one of those the profile is enough.
+ *              so for one of those the profile is enough, and so it is on
+ *              a tweet's page, whose feed waits for the way back to it.
  *   not-found  there is no such account
  *   failed     the lookup went wrong some other way
  *
@@ -43,18 +48,28 @@ const failure = computed(() => store.failureFor(username.value))
 const status = computed(() => {
   if (failure.value) return failure.value === 'not-found' ? 'not-found' : 'failed'
   if (!profile.value) return 'loading'
-  if (!profile.value.isProtected && !store.tweetsFor(username.value)) return 'loading'
+  if (!tweetId.value && !profile.value.isProtected && !store.tweetsFor(username.value)) return 'loading'
 
   return 'ready'
 })
 
-// The tab reads the way X's does, "Name (@handle) / X", with this site's name
-// at the end. Until the profile is here, and once the page is left, it's just
-// the site's name (as in index.html).
+// The tab reads the way X's does, "Name (@handle) / X" on a profile and
+// 'Name on X: "text" / X' on a tweet, with this site's name at the end. Until
+// the profile is here, and once the page is left, it's just the site's name
+// (as in index.html).
 const SITE_NAME = 'Ana Stalker'
 
 watchEffect(() => {
   const account = profile.value
+  const tweet = tweetId.value ? store.tweetFor(tweetId.value) : null
+
+  if (tweet) {
+    const text = tweet.parts.map(part => part.text).join('')
+    const name = tweet.author.name || `@${tweet.author.handle}`
+
+    document.title = `${name} on X${text ? `: "${text}"` : ''} / ${SITE_NAME}`
+    return
+  }
 
   document.title = account
     ? `${account.name || account.handle} (@${account.handle}) / ${SITE_NAME}`
@@ -70,6 +85,32 @@ const tab = ref('tweets')
 const feed = computed(() => (
   tab.value === 'media' ? store.mediaFor(username.value) ?? [] : tweets.value
 ))
+
+/**
+ * The list's entries: a tweet on its own, or the parts of a thread the
+ * timeline sent (its first tweet and its latest ones, as X lists them), kept
+ * together in thread order so they read as one.
+ */
+const feedGroups = computed(() => {
+  const groups = []
+
+  for (const item of feed.value) {
+    const group = groups.at(-1)
+    const last = group?.at(-1)
+
+    const sameThread = last && !last.retweeted && !item.retweeted
+      && item.conversation && item.conversation === last.conversation
+      && item.author.handle === last.author.handle
+      && (item.continuesThread || last.continuesThread)
+
+    if (sameThread) group.push(item)
+    else groups.push([item])
+  }
+
+  // Ids grow with time, and a thread is written in order.
+  const byAge = (a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)
+  return groups.map(group => (group.length > 1 ? [...group].sort(byAge) : group))
+})
 
 // The pinned tweet heads the Tweets tab, in either layout. As on X, the Media
 // tab has none.
@@ -117,7 +158,10 @@ async function load(handle) {
       store.setProfile(account)
     }
 
-    if (!account.isProtected && !store.tweetsFor(handle)) {
+    // Not on a tweet's page, which doesn't show the feed. Asked once the
+    // profile is here, so moving from the tweet to the feed meanwhile still
+    // gets the feed.
+    if (!tweetId.value && !account.isProtected && !store.tweetsFor(handle)) {
       // The pin is waited for even when the timeline fails, so "Try again"
       // can't start while it is still out and ask for it twice.
       const pin = loadPinned(handle, account)
@@ -285,6 +329,12 @@ watch([tab, view], () => {
   recheckEnd()
 })
 
+// On a tweet's page the tabs still show how the feed was left. Picking one
+// goes back to the feed, opened that way.
+function leaveTweet() {
+  if (tweetId.value) router.push({ name: 'target', params: { username: profile.value.handle } })
+}
+
 const contentTabs = [
   { label: 'Tweets', value: 'tweets' },
   { label: 'Media', value: 'media' },
@@ -445,6 +495,7 @@ const tabsUi = {
             :content="false"
             :items="contentTabs"
             :ui="tabsUi"
+            @update:model-value="leaveTweet"
           />
           <UTabs
             v-model="view"
@@ -453,6 +504,7 @@ const tabsUi = {
             :content="false"
             :items="viewTabs"
             :ui="tabsUi"
+            @update:model-value="leaveTweet"
           />
         </div>
       </div>
@@ -468,52 +520,69 @@ const tabsUi = {
           class="sticky top-(--ui-header-height) z-10 bg-secondary -mt-5 pt-5 pb-3 -mb-3"
         />
 
-        <!-- Keyed like the rest, so its bookmark and copied states don't carry
-             over to the next profile's pin. -->
-        <BaseTweet
-          v-if="pin && view === 'list'"
-          :key="pin.id"
-          :tweet="pin"
-          variant="pinned"
+        <!-- A tweet's page. Keyed, so moving to another tweet starts afresh. -->
+        <TweetDetail
+          v-if="tweetId"
+          :key="tweetId"
+          :tweet-id="tweetId"
+          :handle="profile.handle"
         />
 
-        <p v-if="feedNote" class="pt-12 text-center text-sm text-muted">
-          {{ feedNote }}
-        </p>
-
-        <div
-          v-else-if="mediaUnloaded"
-          role="status"
-          class="pt-12 flex flex-col items-center gap-y-1 text-center"
-        >
-          <p>Couldn’t load media</p>
-          <ULink class="text-sm text-primary underline" @click="tryMoreAgain">
-            Try again
-          </ULink>
-        </div>
-
-        <!-- Three across, as in the design, the pin first. -->
-        <div
-          v-if="view === 'grid' && (pin || feed.length)"
-          class="grid grid-cols-3 gap-x-3 gap-y-4 items-start"
-        >
-          <BaseTweetCard v-if="pin" :key="pin.id" :tweet="pin" variant="pinned" />
-
-          <BaseTweetCard
-            v-for="item in feed"
-            :key="item.id"
-            :tweet="item.retweeted ?? item"
-            :variant="item.retweeted ? 'repost' : 'own'"
-          />
-        </div>
-
-        <template v-else-if="view === 'list'">
+        <template v-else>
+          <!-- Keyed like the rest, so its bookmark and copied states don't carry
+               over to the next profile's pin. -->
           <BaseTweet
-            v-for="item in feed"
-            :key="item.id"
-            :tweet="item.retweeted ?? item"
-            :variant="item.retweeted ? 'repost' : 'own'"
+            v-if="pin && view === 'list'"
+            :key="pin.id"
+            :tweet="pin"
+            variant="pinned"
           />
+
+          <p v-if="feedNote" class="pt-12 text-center text-sm text-muted">
+            {{ feedNote }}
+          </p>
+
+          <div
+            v-else-if="mediaUnloaded"
+            role="status"
+            class="pt-12 flex flex-col items-center gap-y-1 text-center"
+          >
+            <p>Couldn’t load media</p>
+            <ULink class="text-sm text-primary underline" @click="tryMoreAgain">
+              Try again
+            </ULink>
+          </div>
+
+          <!-- Three across, as in the design, the pin first. -->
+          <div
+            v-if="view === 'grid' && (pin || feed.length)"
+            class="grid grid-cols-3 gap-x-3 gap-y-4 items-start"
+          >
+            <BaseTweetCard v-if="pin" :key="pin.id" :tweet="pin" variant="pinned" />
+
+            <BaseTweetCard
+              v-for="item in feed"
+              :key="item.id"
+              :tweet="item.retweeted ?? item"
+              :variant="item.retweeted ? 'repost' : 'own'"
+            />
+          </div>
+
+          <!-- A thread's parts sit as close as on the tweet's page; whole
+               entries keep the list's wider spacing. -->
+          <template v-else-if="view === 'list'">
+            <div
+              v-for="group in feedGroups"
+              :key="group[0].id"
+              class="flex flex-col gap-y-4"
+            >
+              <BaseTweet
+                v-for="item in group"
+                :key="item.id"
+                :tweet="item.retweeted ?? item"
+                :variant="item.retweeted ? 'repost' : 'own'"
+              />
+            </div>
         </template>
 
         <!-- Watched by the observer above: in reach means fetch the next page.
@@ -537,6 +606,7 @@ const tabsUi = {
             </ULink>
           </p>
         </div>
+        </template>
       </div>
     </div>
   </UContainer>
