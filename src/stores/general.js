@@ -1,5 +1,26 @@
 import { defineStore, acceptHMRUpdate } from 'pinia';
 
+/**
+ * Adds a page to a handle's feed in `feeds` (handle -> { tweets, nextCursor }),
+ * starting the feed if this is its first page.
+ *
+ * X's cursors can hand back a tweet the previous page already had, so
+ * anything seen before is dropped rather than rendered twice. A page that
+ * adds nothing at all is treated as the end: paging on from there would only
+ * spend requests on more of the same.
+ */
+function addPage(feeds, handle, { tweets, nextCursor }) {
+  const key = handle.toLowerCase()
+  const current = feeds[key] ?? { tweets: [], nextCursor: null }
+  const seen = new Set(current.tweets.map(tweet => tweet.id))
+  const fresh = tweets.filter(tweet => !seen.has(tweet.id))
+
+  feeds[key] = {
+    tweets: [...current.tweets, ...fresh],
+    nextCursor: fresh.length ? nextCursor : null,
+  }
+}
+
 export const useGeneralStore = defineStore('general', {
 
   state: () => ({
@@ -9,6 +30,9 @@ export const useGeneralStore = defineStore('general', {
     // far, plus where the next one starts. A null cursor means the API has
     // no more.
     timelines: {},
+    // handle (lowercased) -> the same, for the Media tab: only the posts with
+    // photos or videos. Absent until the tab is first opened.
+    media: {},
     // handle (lowercased) -> why its last lookup failed: 'not-found' or one of
     // the other TwitterApiError codes. The profile page shows that rather than
     // asking the API again. Trying again, or the profile arriving, clears it.
@@ -29,6 +53,11 @@ export const useGeneralStore = defineStore('general', {
     tweetsFor: (state) => (handle) => state.timelines[handle.toLowerCase()]?.tweets ?? null,
 
     nextCursorFor: (state) => (handle) => state.timelines[handle.toLowerCase()]?.nextCursor ?? null,
+
+    // Null until the Media tab's first page has arrived.
+    mediaFor: (state) => (handle) => state.media[handle.toLowerCase()]?.tweets ?? null,
+
+    nextMediaCursorFor: (state) => (handle) => state.media[handle.toLowerCase()]?.nextCursor ?? null,
 
     failureFor: (state) => (handle) => state.failures[handle.toLowerCase()] ?? null,
 
@@ -67,20 +96,14 @@ export const useGeneralStore = defineStore('general', {
       this.timelines[handle.toLowerCase()] = { tweets, nextCursor }
     },
 
-    // X's cursors can hand back a tweet the previous page already had, so
-    // anything seen before is dropped rather than rendered twice. A page
-    // that adds nothing at all is treated as the end: paging on from there
-    // would only spend requests on more of the same.
-    appendTimeline(handle, { tweets, nextCursor }) {
-      const key = handle.toLowerCase()
-      const current = this.timelines[key] ?? { tweets: [], nextCursor: null }
-      const seen = new Set(current.tweets.map(tweet => tweet.id))
-      const fresh = tweets.filter(tweet => !seen.has(tweet.id))
+    appendTimeline(handle, page) {
+      addPage(this.timelines, handle, page)
+    },
 
-      this.timelines[key] = {
-        tweets: [...current.tweets, ...fresh],
-        nextCursor: fresh.length ? nextCursor : null,
-      }
+    // The first page as well as the rest: an empty first page means there
+    // is no media, rather than a cursor to keep asking with.
+    appendMedia(handle, page) {
+      addPage(this.media, handle, page)
     },
 
     rememberQuery(raw, handle) {

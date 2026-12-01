@@ -1,0 +1,108 @@
+<script setup>
+import { computed, ref } from 'vue'
+
+import { useNow } from '@/composables/useNow'
+import { tweetDate } from '@/utils/format'
+
+const props = defineProps({
+  /** The tweet to show: for a repost, the one reposted. */
+  tweet: { type: Object, required: true },
+  /**
+   * own    — the target's own tweet.
+   * repost — someone else's tweet they reposted.
+   * pinned — the tweet they pinned.
+   * The list badges the last two on the tweet's frame. A card has no frame,
+   * so the badge's icon stands before the date, the way the design shows a
+   * repost.
+   */
+  variant: { type: String, default: 'own' },
+})
+
+const BADGES = {
+  repost: { icon: 'lucide:repeat-2', label: 'Repost' },
+  pinned: { icon: 'game-icons:dagger-rose', label: 'Pinned' },
+}
+
+const badge = computed(() => BADGES[props.variant] ?? null)
+
+const now = useNow()
+const posted = computed(() => tweetDate(props.tweet.date, now.value))
+
+// A card shows one thing: the first photo, or a video's still, or failing
+// that the text. A quote with nothing of its own shows what it quotes.
+const still = computed(() => props.tweet.media[0] ?? props.tweet.quoted?.media[0] ?? null)
+const parts = computed(() => (
+  props.tweet.parts.length ? props.tweet.parts : (props.tweet.quoted?.parts ?? [])
+))
+
+const isBookmarked = ref(false)
+</script>
+
+<!-- A tweet in the grid view: its date and two of the list's buttons over a
+     picture of a fixed shape, or over five lines of its text. -->
+<template>
+  <section class="flex flex-col gap-y-1 min-w-0">
+    <header class="flex items-center justify-between gap-x-2">
+      <!-- The badge keeps the text colour, as in the list and the design;
+           only the date is muted. -->
+      <div class="flex items-center gap-x-1 min-w-0">
+        <UIcon
+          v-if="badge"
+          :name="badge.icon"
+          class="size-4 box-content p-0.5 shrink-0"
+          role="img"
+          :aria-label="badge.label"
+        />
+        <span class="text-xs text-muted truncate">{{ posted }}</span>
+      </div>
+
+      <div class="flex items-center gap-x-2 shrink-0">
+        <UButton
+          variant="link"
+          size="xs"
+          icon="lucide:bookmark"
+          :aria-label="isBookmarked ? 'Remove bookmark' : 'Bookmark'"
+          :aria-pressed="isBookmarked"
+          :ui="{
+            base: 'p-0.5 text-muted',
+            leadingIcon: isBookmarked && '*:stroke-primary *:fill-primary'
+          }"
+          @click="isBookmarked = !isBookmarked"
+        />
+
+        <UButton
+          variant="link"
+          size="xs"
+          icon="lucide:twitter"
+          :to="tweet.url"
+          aria-label="View original on X"
+          target="_blank"
+          rel="noopener noreferrer"
+          :ui="{
+            base: 'p-0.5 text-muted'
+          }"
+        />
+      </div>
+    </header>
+
+    <!-- A video or GIF shows its still with the play badge of the quoted
+         tweet's thumbnails (BaseMediaGrid). -->
+    <div v-if="still" class="relative">
+      <img
+        class="w-full aspect-[1080/653] object-cover"
+        loading="lazy"
+        :src="still.src"
+        :alt="still.alt || `${still.video ? 'Video' : 'Media'} from @${tweet.author.handle}`"
+      />
+
+      <UIcon
+        v-if="still.video"
+        name="lucide:play"
+        class="absolute inset-0 m-auto size-5 text-white drop-shadow *:fill-white"
+        aria-hidden="true"
+      />
+    </div>
+
+    <BaseLinkedText v-else-if="parts.length" class="text-sm line-clamp-5" :parts="parts" />
+  </section>
+</template>

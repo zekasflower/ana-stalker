@@ -45,7 +45,7 @@ const tiles = computed(() => {
       <UIcon
         v-if="tile.video"
         name="lucide:play"
-        class="absolute inset-0 m-auto size-5 text-white drop-shadow [&_polygon]:fill-white"
+        class="absolute inset-0 m-auto size-5 text-white drop-shadow *:fill-white"
         aria-hidden="true"
       />
     </div>

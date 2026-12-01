@@ -309,7 +309,9 @@ async function request(path) {
 
   // A missing account still comes back as HTTP 200, so `status` is the real
   // signal here — checking response.ok alone would read it as a success.
-  if (!body || body.status !== 'success') {
+  // Search sends no status at all, just its results, so only a status other
+  // than success counts as a failure.
+  if (!body || (body.status !== undefined && body.status !== 'success')) {
     const message = body?.msg ?? ''
 
     if (/not found/i.test(message)) {
@@ -349,10 +351,37 @@ export async function fetchTweets(userId, { cursor } = {}) {
   if (cursor) params.set('cursor', cursor)
 
   const body = await request(`/user/tweet_timeline?${params}`)
+
+  return toPage(body.data?.tweets, body, cursor)
+}
+
+/**
+ * One page of the account's own posts with photos or videos, newest first:
+ * what X's Media tab lists. The API has no endpoint for that, so this is a
+ * search, which means it reaches only what X's search has indexed. Reposts
+ * and replies are left out, as the timeline leaves them out.
+ *
+ * Asked for only when the Media tab is opened, so a profile that is only
+ * looked at doesn't pay for it.
+ */
+export async function fetchMedia(handle, { cursor } = {}) {
+  const params = new URLSearchParams({
+    query: `from:${handle} filter:media -filter:retweets -filter:replies`,
+    queryType: 'Latest',
+  })
+  if (cursor) params.set('cursor', cursor)
+
+  const body = await request(`/tweet/advanced_search?${params}`)
+
+  return toPage(body.tweets, body, cursor)
+}
+
+/** A page of tweets as the store keeps it. `nextCursor` is null at the end. */
+function toPage(tweets, body, cursor) {
   const next = body.has_next_page ? body.next_cursor : null
 
   return {
-    tweets: (body.data?.tweets ?? []).map(tweet => normalizeTweet(tweet)).filter(Boolean),
+    tweets: (tweets ?? []).map(tweet => normalizeTweet(tweet)).filter(Boolean),
     // Being handed back the cursor that was just sent means the same as
     // being handed none.
     nextCursor: next && next !== cursor ? next : null,
