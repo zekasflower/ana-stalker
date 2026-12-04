@@ -12,10 +12,11 @@ const view = ref('list')
 </script>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, reactive, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, toRef, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { fetchMedia, fetchProfile, fetchTweet, fetchTweets } from '@/api/twitter'
+import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { useGeneralStore } from '@/stores/general'
 import { compactNumber, monthAndYear } from '@/utils/format'
 
@@ -116,6 +117,21 @@ const feedGroups = computed(() => {
 // tab has none.
 const pin = computed(() => (tab.value === 'tweets' ? pinned.value : null))
 
+/**
+ * In the grid, a card's still opens the media of every card in it, in the
+ * grid's order, starting at that card's, so the viewer pages through them
+ * all.
+ */
+const viewer = useMediaViewer()
+
+function openGridMedia(tweet) {
+  const cards = [pin.value, ...feed.value.map(item => item.retweeted ?? item)].filter(Boolean)
+  const items = cards.flatMap(viewerItems)
+  const owner = tweet.media.length ? tweet : (tweet.quoted ?? tweet)
+
+  viewer.show(items, items.findIndex(item => item.tweetId === owner.id))
+}
+
 /** Stands where the tweets would be when there are none to show. */
 const feedNote = computed(() => {
   if (profile.value?.isProtected) return 'These tweets are protected'
@@ -210,6 +226,7 @@ function tryAgain() {
  * the open tab is fetched and appended, until the API says there is no more.
  * The timeline's first page comes with the profile (see load()); the Media
  * tab's is fetched the same way as the rest, the first time the tab is open.
+ * "See all media" pages the Media tab's feed too, whichever tab is open.
  */
 const sentinel = ref(null)
 // Each tab pages on its own: one loading doesn't hold the other up.
@@ -219,8 +236,7 @@ const loadingMore = reactive({ tweets: false, media: false })
 const loadMoreFailed = reactive({ tweets: false, media: false })
 let endWatcher = null
 
-async function loadMore() {
-  const which = tab.value
+async function loadMore(which = tab.value) {
   const handle = username.value
   const account = store.profileFor(handle)
 
@@ -257,6 +273,71 @@ function tryMoreAgain() {
   loadMoreFailed[tab.value] = false
   loadMore()
 }
+
+/*
+ * "See all media", under the tabs: the viewer over everything the Media tab
+ * lists, from the newest. It shows that tab's feed, so the first page is
+ * fetched here if the tab was never opened. The viewer asks for each next
+ * one as the end of what it has comes near (MediaViewer), and it joins the
+ * strip as it arrives.
+ */
+const allMedia = computed(() => (store.mediaFor(username.value) ?? []).flatMap(viewerItems))
+// The handle whose media the viewer is paging through, while it is.
+const showingAllOf = ref(null)
+
+// What the viewer pages with. A page that fails ends it, as it ends the
+// Media tab's own paging until "Try again" there.
+const allMediaPaging = {
+  load: () => loadMore('media'),
+  loading: toRef(loadingMore, 'media'),
+  left: computed(() => (
+    Boolean(store.nextMediaCursorFor(username.value)) && !loadMoreFailed.media
+  )),
+}
+
+// The first page is on its way, for this button or for the Media tab.
+const mediaOpening = computed(() => loadingMore.media && !store.mediaFor(username.value))
+// Nothing to open: the tweets can't be read, or the feed came back empty.
+const noMedia = computed(() => (
+  Boolean(profile.value?.isProtected) || store.mediaFor(username.value)?.length === 0
+))
+
+async function seeAllMedia() {
+  const handle = username.value
+
+  // A page that failed before, the first or a later one, is asked for again:
+  // the click is the retry.
+  loadMoreFailed.media = false
+
+  if (!store.mediaFor(handle)) {
+    await loadMore('media')
+
+    if (handle !== username.value) return
+
+    // It didn't come. The Media tab is where that is said, with its
+    // "Try again", so the reader is taken there.
+    if (!store.mediaFor(handle)) {
+      tab.value = 'media'
+      leaveTweet()
+      return
+    }
+  }
+
+  if (!allMedia.value.length) return
+
+  showingAllOf.value = handle
+  viewer.show(allMedia.value, 0, allMediaPaging)
+}
+
+watch(viewer.open, isOpen => {
+  if (!isOpen) showingAllOf.value = null
+})
+
+watch([showingAllOf, allMedia], ([handle, list]) => {
+  if (!handle || handle !== username.value) return
+
+  if (list.length > viewer.items.value.length) viewer.items.value = list
+})
 
 // The Media tab's first page didn't come. With no posts to end, its failure
 // stands where they would be, laid out like a profile that wouldn't load,
@@ -506,6 +587,20 @@ const tabsUi = {
             :ui="tabsUi"
             @update:model-value="leaveTweet"
           />
+
+          <!-- A plain muted link, like a tab that isn't selected, flush with
+               the tabs above it. -->
+          <UButton
+            variant="link"
+            color="neutral"
+            size="md"
+            class="self-start p-0"
+            :loading="mediaOpening"
+            :disabled="mediaOpening || noMedia"
+            @click="seeAllMedia"
+          >
+            See all media
+          </UButton>
         </div>
       </div>
       <!-- min-w-0 lets a wide row of media scroll inside its tweet instead of
@@ -558,13 +653,20 @@ const tabsUi = {
             v-if="view === 'grid' && (pin || feed.length)"
             class="grid grid-cols-3 gap-x-3 gap-y-4 items-start"
           >
-            <BaseTweetCard v-if="pin" :key="pin.id" :tweet="pin" variant="pinned" />
+            <BaseTweetCard
+              v-if="pin"
+              :key="pin.id"
+              :tweet="pin"
+              variant="pinned"
+              @open-media="openGridMedia(pin)"
+            />
 
             <BaseTweetCard
               v-for="item in feed"
               :key="item.id"
               :tweet="item.retweeted ?? item"
               :variant="item.retweeted ? 'repost' : 'own'"
+              @open-media="openGridMedia(item.retweeted ?? item)"
             />
           </div>
 

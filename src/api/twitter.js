@@ -102,7 +102,8 @@ function pickVideoSource(info) {
   const affordable = mp4s.filter(variant => (variant.bitrate ?? 0) <= MAX_VIDEO_BITRATE)
   const chosen = affordable.at(-1) ?? mp4s[0]
 
-  return { src: chosen.url }
+  // `best` is the richest there is, whatever its size: what a download saves.
+  return { src: chosen.url, best: mp4s.at(-1).url }
 }
 
 /**
@@ -370,8 +371,8 @@ export async function fetchTweets(userId, { cursor } = {}) {
  * search, which means it reaches only what X's search has indexed. Reposts
  * and replies are left out, as the timeline leaves them out.
  *
- * Asked for only when the Media tab is opened, so a profile that is only
- * looked at doesn't pay for it.
+ * Asked for only when the Media tab is opened, or all the media is asked
+ * for, so a profile that is only looked at doesn't pay for it.
  */
 export async function fetchMedia(handle, { cursor } = {}) {
   const params = new URLSearchParams({

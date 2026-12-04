@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import { useRoute } from 'vue-router'
 
 import { useNow } from '@/composables/useNow'
+import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { isRtl } from '@/utils/direction'
 import { compactNumber, tweetDate } from '@/utils/format'
@@ -207,11 +208,18 @@ const MEDIA_CLASS = {
   carousel: 'w-auto h-auto max-w-[360px] max-h-[400px]',
 }
 
+// Its photos and videos full screen, starting from the one clicked.
+const viewer = useMediaViewer()
+
+function openMedia(item) {
+  viewer.show(viewerItems(props.tweet), props.tweet.media.indexOf(item))
+}
 </script>
 
 <template>
-  <!-- Opens its page from anywhere free (useOpenOnClick). Media keeps the
-       plain pointer: a click there is for the media. -->
+  <!-- Opens its page from anywhere free (useOpenOnClick). A click on media is
+       for the media, so a video keeps the plain pointer once it has controls
+       and a photo shows its own, for opening it full screen (BaseTweetMedia). -->
   <section
     class="flex flex-col gap-y-1"
     :class="[
@@ -222,8 +230,13 @@ const MEDIA_CLASS = {
     data-tweet
     v-on="openOnClick"
   >
-    <!-- What it is, on a small, muted row of its own above whose it is. -->
-    <p v-if="badge" class="flex items-center gap-x-1 text-xs leading-4 font-medium text-muted">
+    <!-- What it is, on a small row of its own above whose it is: muted for a
+         repost, in the text colour for the pin, which stands out on purpose. -->
+    <p
+      v-if="badge"
+      class="flex items-center gap-x-1 text-xs leading-4 font-medium"
+      :class="variant === 'repost' && 'text-muted'"
+    >
       <UIcon :name="badge.icon" class="size-4" />
       {{ badge.label }}
     </p>
@@ -343,6 +356,7 @@ const MEDIA_CLASS = {
         <BaseMediaGrid
           :media="tweet.media"
           :alt="`Media from @${tweet.author.handle}`"
+          @open="index => openMedia(tweet.media[index])"
         />
 
         <BaseLinkedText v-if="tweet.parts.length" class="text-base min-w-0" :parts="tweet.parts" />
@@ -362,6 +376,7 @@ const MEDIA_CLASS = {
             :handle="tweet.author.handle"
             :class="MEDIA_CLASS.carousel"
             :style="mediaStyle(item)"
+            @open="openMedia(item)"
           />
         </BaseMediaCarousel>
 
@@ -377,6 +392,7 @@ const MEDIA_CLASS = {
             :handle="tweet.author.handle"
             :class="MEDIA_CLASS[mediaLayout]"
             :style="mediaStyle(item)"
+            @open="openMedia(item)"
           />
         </div>
       </template>

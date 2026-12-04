@@ -14,8 +14,8 @@ const carousel = useTemplateRef('carousel')
 // Whether there's more to see either way, from where the strip actually is.
 const navigation = useBlossomNavigation(id)
 
-// X's arrows: a dark, see-through disc over the photos in either theme.
-const ARROW = 'absolute top-1/2 -translate-y-1/2 rounded-full bg-black/70 text-white hover:bg-black/85 backdrop-blur-sm'
+// The media viewer's arrows (MediaViewer): black squares in either theme.
+const ARROW = 'absolute top-1/2 -translate-y-1/2 text-elusive-blue bg-black-pearl hover:bg-black-pearl/85 active:bg-black-pearl/85'
 
 // A mouse press on a video's controls is for seeking, not for dragging the
 // strip, so it goes no further than its slide.

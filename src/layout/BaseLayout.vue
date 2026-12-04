@@ -38,5 +38,8 @@ const route = useRoute()
     </UHeader>
 
     <RouterView />
+
+    <!-- Opened by whichever tweet's media is clicked (useMediaViewer). -->
+    <MediaViewer />
   </UApp>
 </template>

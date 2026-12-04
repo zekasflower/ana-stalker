@@ -39,6 +39,10 @@ const parts = computed(() => (
 
 const isBookmarked = ref(false)
 
+// The still opens full screen, and not the tweet's page as well; the grid
+// says what comes with it (MediaViewer).
+const emit = defineEmits(['open-media'])
+
 // The tweet's page, opened from the date and placed as in the list
 // (BaseTweet).
 const route = useRoute()
@@ -105,7 +109,7 @@ const openOnClick = useOpenOnClick(pagePath)
 
     <!-- A video or GIF shows its still with the play badge of the quoted
          tweet's thumbnails (BaseMediaGrid). -->
-    <div v-if="still" class="relative">
+    <div v-if="still" class="relative cursor-zoom-in!" @click.stop="emit('open-media')">
       <img
         class="w-full aspect-[1080/653] object-cover"
         loading="lazy"
