@@ -161,15 +161,17 @@ async function onSubmit(event) {
           }"
           v-model="state.account"
         >
+          <!-- On the homepage the eyes open once something is typed. The
+               mini form keeps them, typed in or not. -->
           <template #leading>
             <BaseLeftEye
-              v-if="state.account"
+              v-if="isMini || state.account"
               :class="isMini && 'w-4'"
             />
           </template>
           <template #trailing>
             <BaseRightEye
-              v-if="state.account"
+              v-if="isMini || state.account"
               :class="isMini && 'w-4'"
             />
           </template>

@@ -22,16 +22,52 @@ function addPage(feeds, handle, { tweets, nextCursor }) {
 }
 
 /**
+ * As addPage, for the Replies tab, where each entry is a reply with the
+ * tweets it answers in `above`.
+ *
+ * A run of the account's own replies can go past the end of a page: the
+ * chain there stops at a reply of theirs, and the next page brings that same
+ * reply as an entry of its own, with the rest above it. Shown as it comes,
+ * the thread would be cut in two with that reply in both halves, so the rest
+ * goes on top of the chain already there instead.
+ */
+function addRepliesPage(feeds, handle, { tweets, nextCursor }) {
+  const key = handle.toLowerCase()
+  const current = feeds[key] ?? { tweets: [], nextCursor: null }
+
+  const shown = new Set(current.tweets.flatMap(entry => entry.above.map(tweet => tweet.id)))
+  // tweet id -> what this page has above it, for the ones a chain already shows
+  const rest = new Map(tweets.filter(tweet => shown.has(tweet.id)).map(tweet => [tweet.id, tweet.above]))
+  let grew = false
+
+  feeds[key] = {
+    ...current,
+    tweets: current.tweets.map((entry) => {
+      const more = rest.get(entry.above[0]?.id)
+      if (!more?.length) return entry
+
+      grew = true
+      return { ...entry, above: [...more, ...entry.above] }
+    }),
+  }
+
+  addPage(feeds, handle, { tweets: tweets.filter(tweet => !rest.has(tweet.id)), nextCursor })
+
+  // A page that only carried chains on still got somewhere: it isn't the end.
+  if (grew && !feeds[key].nextCursor) feeds[key].nextCursor = nextCursor
+}
+
+/**
  * A tweet wherever the store already has it: fetched on its own, pinned, in
- * a feed, a thread or among replies, or reposted or quoted by one of those.
- * Null when it is nowhere, and the tweet's page has to fetch it.
+ * a feed, a thread or among replies, or reposted, quoted or answered by one
+ * of those. Null when it is nowhere, and the tweet's page has to fetch it.
  */
 function findTweet(state, id) {
   if (state.tweets[id]) return state.tweets[id]
 
   const lists = [
     Object.values(state.pinned),
-    ...[state.timelines, state.media, state.replies]
+    ...[state.timelines, state.media, state.repliesBy, state.replies]
       .flatMap(group => Object.values(group).map(feed => feed.tweets)),
     // The threads around the tweets whose pages were opened.
     ...Object.values(state.replies).flatMap(page => [page.above ?? [], page.below ?? []]),
@@ -39,7 +75,10 @@ function findTweet(state, id) {
 
   for (const list of lists) {
     for (const tweet of list) {
-      for (const candidate of [tweet, tweet.retweeted, tweet.quoted, tweet.retweeted?.quoted]) {
+      // What a reply in the Replies tab answers comes with it, in `above`.
+      const above = (tweet.above ?? []).flatMap(parent => [parent, parent.quoted])
+
+      for (const candidate of [tweet, tweet.retweeted, tweet.quoted, tweet.retweeted?.quoted, ...above]) {
         if (candidate && String(candidate.id) === id) return candidate
       }
     }
@@ -60,6 +99,10 @@ export const useGeneralStore = defineStore('general', {
     // handle (lowercased) -> the same, for the Media tab: only the posts with
     // photos or videos. Absent until the tab is first opened.
     media: {},
+    // handle (lowercased) -> the same, for the Replies tab: the account's
+    // replies, each with the tweets it answers in `above` (fetchReplies).
+    // Absent until the tab is first opened.
+    repliesBy: {},
     // handle (lowercased) -> why its last lookup failed: 'not-found' or one of
     // the other TwitterApiError codes. The profile page shows that rather than
     // asking the API again. Trying again, or the profile arriving, clears it.
@@ -92,6 +135,11 @@ export const useGeneralStore = defineStore('general', {
     mediaFor: (state) => (handle) => state.media[handle.toLowerCase()]?.tweets ?? null,
 
     nextMediaCursorFor: (state) => (handle) => state.media[handle.toLowerCase()]?.nextCursor ?? null,
+
+    // Null until the Replies tab's first page has arrived.
+    repliesByFor: (state) => (handle) => state.repliesBy[handle.toLowerCase()]?.tweets ?? null,
+
+    nextRepliesByCursorFor: (state) => (handle) => state.repliesBy[handle.toLowerCase()]?.nextCursor ?? null,
 
     failureFor: (state) => (handle) => state.failures[handle.toLowerCase()] ?? null,
 
@@ -151,6 +199,11 @@ export const useGeneralStore = defineStore('general', {
     // is no media, rather than a cursor to keep asking with.
     appendMedia(handle, page) {
       addPage(this.media, handle, page)
+    },
+
+    // As for the media: an empty first page means there are no replies.
+    appendRepliesBy(handle, page) {
+      addRepliesPage(this.repliesBy, handle, page)
     },
 
     rememberQuery(raw, handle) {

@@ -15,7 +15,7 @@ const view = ref('list')
 import { computed, nextTick, onBeforeUnmount, reactive, ref, toRef, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
-import { fetchMedia, fetchProfile, fetchTweet, fetchTweets } from '@/api/twitter'
+import { fetchMedia, fetchProfile, fetchReplies, fetchTweet, fetchTweets } from '@/api/twitter'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { useGeneralStore } from '@/stores/general'
 import { compactNumber, monthAndYear } from '@/utils/format'
@@ -79,13 +79,38 @@ watchEffect(() => {
 
 onBeforeUnmount(() => { document.title = SITE_NAME })
 
-// Tweets or Media. Every profile opens on its tweets, as on X.
+// Tweets, Replies or Media. Every profile opens on its tweets, as on X.
 const tab = ref('tweets')
 
-/** What the feed lists: the timeline, or the posts with photos and videos. */
-const feed = computed(() => (
-  tab.value === 'media' ? store.mediaFor(username.value) ?? [] : tweets.value
-))
+/*
+ * Each tab's feed: what it has so far (null until its first page arrives),
+ * where its next page starts, and how a page is fetched and kept. The
+ * timeline, the replies with what they answer, and the posts with photos
+ * and videos.
+ */
+const FEEDS = {
+  tweets: {
+    list: handle => store.tweetsFor(handle),
+    cursor: handle => store.nextCursorFor(handle),
+    fetch: (account, cursor) => fetchTweets(account.id, { cursor }),
+    append: (handle, page) => store.appendTimeline(handle, page),
+  },
+  replies: {
+    list: handle => store.repliesByFor(handle),
+    cursor: handle => store.nextRepliesByCursorFor(handle),
+    fetch: (account, cursor) => fetchReplies(account.handle, { cursor }),
+    append: (handle, page) => store.appendRepliesBy(handle, page),
+  },
+  media: {
+    list: handle => store.mediaFor(handle),
+    cursor: handle => store.nextMediaCursorFor(handle),
+    fetch: (account, cursor) => fetchMedia(account.handle, { cursor }),
+    append: (handle, page) => store.appendMedia(handle, page),
+  },
+}
+
+/** What the open tab lists. */
+const feed = computed(() => FEEDS[tab.value].list(username.value) ?? [])
 
 /**
  * The list's entries: a tweet on its own, or the parts of a thread the
@@ -113,8 +138,8 @@ const feedGroups = computed(() => {
   return groups.map(group => (group.length > 1 ? [...group].sort(byAge) : group))
 })
 
-// The pinned tweet heads the Tweets tab, in either layout. As on X, the Media
-// tab has none.
+// The pinned tweet heads the Tweets tab, in either layout. As on X, the
+// other tabs have none.
 const pin = computed(() => (tab.value === 'tweets' ? pinned.value : null))
 
 /**
@@ -139,6 +164,10 @@ const feedNote = computed(() => {
   // Until the tab's first page is in, the loader stands there instead.
   if (tab.value === 'media') {
     return store.mediaFor(username.value)?.length === 0 ? 'No media yet' : ''
+  }
+
+  if (tab.value === 'replies') {
+    return store.repliesByFor(username.value)?.length === 0 ? 'No replies yet' : ''
   }
 
   if (!tweets.value.length && !pinned.value) return 'No tweets yet'
@@ -224,16 +253,16 @@ function tryAgain() {
  * is, while the profile column stays pinned beside the tweets. A sentinel
  * sits after the last tweet. When it comes within reach the next page of
  * the open tab is fetched and appended, until the API says there is no more.
- * The timeline's first page comes with the profile (see load()); the Media
- * tab's is fetched the same way as the rest, the first time the tab is open.
+ * The timeline's first page comes with the profile (see load()); the other
+ * tabs' is fetched the same way as the rest, the first time the tab is open.
  * "See all media" pages the Media tab's feed too, whichever tab is open.
  */
 const sentinel = ref(null)
 // Each tab pages on its own: one loading doesn't hold the other up.
-const loadingMore = reactive({ tweets: false, media: false })
+const loadingMore = reactive({ tweets: false, replies: false, media: false })
 // Set when a page fails to arrive. That tab's paging then waits for
 // "Try again" rather than asking again on every scroll.
-const loadMoreFailed = reactive({ tweets: false, media: false })
+const loadMoreFailed = reactive({ tweets: false, replies: false, media: false })
 let endWatcher = null
 
 async function loadMore(which = tab.value) {
@@ -242,20 +271,16 @@ async function loadMore(which = tab.value) {
 
   if (!account || account.isProtected || loadingMore[which] || loadMoreFailed[which]) return
 
-  const isMedia = which === 'media'
-  const cursor = isMedia ? store.nextMediaCursorFor(handle) : store.nextCursorFor(handle)
-  const mediaNotAskedFor = isMedia && !store.mediaFor(handle)
+  const source = FEEDS[which]
+  const cursor = source.cursor(handle)
+  const notAskedFor = which !== 'tweets' && !source.list(handle)
 
-  if (!cursor && !mediaNotAskedFor) return
+  if (!cursor && !notAskedFor) return
 
   loadingMore[which] = true
 
   try {
-    if (isMedia) {
-      store.appendMedia(handle, await fetchMedia(account.handle, { cursor }))
-    } else {
-      store.appendTimeline(handle, await fetchTweets(account.id, { cursor }))
-    }
+    source.append(handle, await source.fetch(account, cursor))
   } catch {
     // Only if the reader is still on the profile it was for.
     if (handle === username.value) loadMoreFailed[which] = true
@@ -339,17 +364,19 @@ watch([showingAllOf, allMedia], ([handle, list]) => {
   if (list.length > viewer.items.value.length) viewer.items.value = list
 })
 
-// The Media tab's first page didn't come. With no posts to end, its failure
-// stands where they would be, laid out like a profile that wouldn't load,
-// rather than as "Couldn't load more" at the end of the feed.
-const mediaUnloaded = computed(() => (
-  tab.value === 'media' && loadMoreFailed.media && !store.mediaFor(username.value)
+// The Replies or Media tab's first page didn't come. With no posts to end,
+// its failure stands where they would be, laid out like a profile that
+// wouldn't load, rather than as "Couldn't load more" at the end of the feed.
+const firstPageFailed = computed(() => (
+  tab.value !== 'tweets' && loadMoreFailed[tab.value] && !FEEDS[tab.value].list(username.value)
 ))
 
-// For screen readers: the Media tab's first page isn't "more" of anything.
-const loadingLabel = computed(() => (
-  tab.value === 'media' && !store.mediaFor(username.value) ? 'Loading media' : 'Loading more tweets'
-))
+// For screen readers: a tab's first page isn't "more" of anything.
+const loadingLabel = computed(() => {
+  if (tab.value === 'tweets' || FEEDS[tab.value].list(username.value)) return 'Loading more tweets'
+
+  return tab.value === 'replies' ? 'Loading replies' : 'Loading media'
+})
 
 /**
  * The observer only reports changes. After the list grows (or first loads)
@@ -397,6 +424,7 @@ watch(username, () => {
   isTarget.value = false
   bannerFailed.value = false
   loadMoreFailed.tweets = false
+  loadMoreFailed.replies = false
   loadMoreFailed.media = false
   tab.value = 'tweets'
 
@@ -404,7 +432,8 @@ watch(username, () => {
 })
 
 // Another tab or layout starts from its top, and may leave the end of the
-// feed in reach at once: that is how the Media tab's first page is asked for.
+// feed in reach at once: that is how the Replies and Media tabs' first page
+// is asked for.
 watch([tab, view], () => {
   window.scrollTo({ top: 0 })
   recheckEnd()
@@ -418,6 +447,7 @@ function leaveTweet() {
 
 const contentTabs = [
   { label: 'Tweets', value: 'tweets' },
+  { label: 'Replies', value: 'replies' },
   { label: 'Media', value: 'media' },
 ]
 
@@ -638,11 +668,11 @@ const tabsUi = {
           </p>
 
           <div
-            v-else-if="mediaUnloaded"
+            v-else-if="firstPageFailed"
             role="status"
             class="pt-12 flex flex-col items-center gap-y-1 text-center"
           >
-            <p>Couldn’t load media</p>
+            <p>{{ tab === 'replies' ? 'Couldn’t load replies' : 'Couldn’t load media' }}</p>
             <ULink class="text-sm text-primary underline" @click="tryMoreAgain">
               Try again
             </ULink>
@@ -671,16 +701,28 @@ const tabsUi = {
           </div>
 
           <template v-else-if="view === 'list'">
-            <template v-for="group in feedGroups" :key="group[0].id">
-              <FeedThread v-if="group.length > 1" :parts="group" />
-
-              <BaseTweet
-                v-else
-                :tweet="group[0].retweeted ?? group[0]"
-                :variant="group[0].retweeted ? 'repost' : 'own'"
+            <!-- Each reply under the tweet it answers. -->
+            <template v-if="tab === 'replies'">
+              <FeedReply
+                v-for="item in feed"
+                :key="item.id"
+                :reply="item"
+                :handle="profile.handle"
               />
             </template>
-        </template>
+
+            <template v-else>
+              <template v-for="group in feedGroups" :key="group[0].id">
+                <FeedThread v-if="group.length > 1" :parts="group" />
+
+                <BaseTweet
+                  v-else
+                  :tweet="group[0].retweeted ?? group[0]"
+                  :variant="group[0].retweeted ? 'repost' : 'own'"
+                />
+              </template>
+            </template>
+          </template>
 
         <!-- Watched by the observer above: in reach means fetch the next page.
              `relative` keeps the sr-only label inside the column. Without it
@@ -696,7 +738,7 @@ const tabsUi = {
             <span class="sr-only">{{ loadingLabel }}</span>
           </template>
 
-          <p v-else-if="loadMoreFailed[tab] && !mediaUnloaded" class="text-sm text-muted">
+          <p v-else-if="loadMoreFailed[tab] && !firstPageFailed" class="text-sm text-muted">
             Couldn’t load more tweets.
             <ULink class="text-primary underline" @click="tryMoreAgain">
               Try again

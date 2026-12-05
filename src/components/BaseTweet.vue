@@ -14,11 +14,12 @@ const props = defineProps({
    * own    — the target's own tweet: no author line.
    * repost — someone else's tweet they reposted: author shown, under a
    *          "Reposted" row.
-   * pinned — the tweet they pinned: the same, under a "Pinned" row.
+   * pinned — the tweet they pinned: their own, so no author line either,
+   *          under a "Pinned" row.
    * quoted — the tweet being quoted: author shown, no engagement row, set
    *          off by a line on the side its text starts from.
-   * byline — on a tweet's page, a reply, or the tweet itself when someone
-   *          other than the profile wrote it: author shown, with the
+   * byline — on a tweet's page, a tweet someone other than the profile
+   *          wrote, a reply or the tweet itself: author shown, with the
    *          engagement row.
    *
    * None is boxed: the design's frame read as noise, and a line over a
@@ -41,7 +42,8 @@ const props = defineProps({
   highlighted: { type: Boolean, default: false },
 })
 
-const showsAuthor = computed(() => props.variant !== 'own')
+// The pin is always one of their own, like the tweets around it.
+const showsAuthor = computed(() => props.variant !== 'own' && props.variant !== 'pinned')
 
 const BADGES = {
   repost: { icon: 'lucide:repeat-2', label: 'Reposted' },
@@ -230,7 +232,7 @@ function openMedia(item) {
     data-tweet
     v-on="openOnClick"
   >
-    <!-- What it is, on a small row of its own above whose it is: muted for a
+    <!-- What it is, on a small row of its own above the tweet: muted for a
          repost, in the text colour for the pin, which stands out on purpose. -->
     <p
       v-if="badge"

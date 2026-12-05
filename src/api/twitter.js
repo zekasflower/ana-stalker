@@ -391,6 +391,84 @@ export async function fetchMedia(handle, { cursor } = {}) {
 const THREAD_MAX = 100
 
 /**
+ * One page of the account's replies, newest first, each with what it
+ * answers: what X's Replies tab lists. There, a reply stands under the tweet
+ * it answers, whoever wrote that, and a reply to one's own tweet counts too.
+ *
+ * Two lookups. The replies come from a search, like the Media tab's posts,
+ * so they reach only what X's search has indexed. (The timeline can send
+ * replies with their parents in one go, but it folds a conversation the way
+ * X's old "Posts & replies" did and leaves out replies X's tab shows.) What
+ * they answer is then fetched by id, all in one batch.
+ *
+ * Each reply comes back as a tweet with `above`: the tweet it answers, and
+ * where that is the account's own earlier reply, what that one answered,
+ * and so on up, oldest first. A reply shown that way under a later one
+ * isn't listed again by itself, so a thread of the account's own reads as
+ * one entry. `above` is empty when X no longer serves the parent (deleted,
+ * or a locked account's).
+ */
+export async function fetchReplies(handle, { cursor } = {}) {
+  const params = new URLSearchParams({
+    query: `from:${handle} filter:replies`,
+    queryType: 'Latest',
+  })
+  if (cursor) params.set('cursor', cursor)
+
+  const body = await request(`/tweet/advanced_search?${params}`)
+
+  const replies = (body.tweets ?? []).filter(raw => raw?.inReplyToId)
+  const byId = new Map(replies.map(raw => [String(raw.id), raw]))
+
+  // A parent that is itself one of these replies is here already.
+  const parents = [...new Set(replies.map(raw => String(raw.inReplyToId)))].filter(id => !byId.has(id))
+
+  if (parents.length) {
+    const found = await request(`/tweets?tweet_ids=${encodeURIComponent(parents.join(','))}`)
+      // None of them left on X: the replies stand alone.
+      .catch((error) => {
+        if (error.code === 'not-found') return { tweets: [] }
+        throw error
+      })
+
+    for (const raw of found.tweets ?? []) {
+      if (raw?.id) byId.set(String(raw.id), raw)
+    }
+  }
+
+  const theirs = handle.toLowerCase()
+  const isTheirs = raw => raw.author?.userName?.toLowerCase() === theirs
+
+  const chains = replies.map((raw) => {
+    const above = []
+    let parent = byId.get(String(raw.inReplyToId))
+
+    while (parent && !above.includes(parent) && above.length < THREAD_MAX) {
+      above.unshift(parent)
+
+      // Someone else's tweet is where it stops: the rest of that
+      // conversation is on the tweet's page.
+      if (!isTheirs(parent) || !parent.inReplyToId) break
+      parent = byId.get(String(parent.inReplyToId))
+    }
+
+    return { raw, above }
+  })
+
+  const shownAbove = new Set(chains.flatMap(({ above }) => above.map(raw => String(raw.id))))
+
+  const tweets = chains
+    .filter(({ raw }) => !shownAbove.has(String(raw.id)))
+    .map(({ raw, above }) => {
+      const tweet = normalizeTweet(raw)
+      return tweet && { ...tweet, above: above.map(parent => normalizeTweet(parent)).filter(Boolean) }
+    })
+    .filter(Boolean)
+
+  return { tweets, nextCursor: nextCursorOf(body, cursor) }
+}
+
+/**
  * What the tweet's page shows around the tweet, from one lookup: the
  * conversation above it, the rest of its thread and the first page of
  * replies, ranked the way X ranks them by default. The page sends the reader
@@ -455,14 +533,19 @@ export async function fetchConversation(tweet) {
 
 /** A page of tweets as the store keeps it. `nextCursor` is null at the end. */
 function toPage(tweets, body, cursor) {
-  const next = body.has_next_page ? body.next_cursor : null
-
   return {
     tweets: (tweets ?? []).map(tweet => normalizeTweet(tweet)).filter(Boolean),
-    // Being handed back the cursor that was just sent means the same as
-    // being handed none.
-    nextCursor: next && next !== cursor ? next : null,
+    nextCursor: nextCursorOf(body, cursor),
   }
+}
+
+/** Where the page after this one starts, or null when this is the last. */
+function nextCursorOf(body, cursor) {
+  const next = body.has_next_page ? body.next_cursor : null
+
+  // Being handed back the cursor that was just sent means the same as being
+  // handed none.
+  return next && next !== cursor ? next : null
 }
 
 /**

@@ -176,7 +176,7 @@ function goBack() {
           v-for="reply in conversation?.tweets"
           :key="reply.id"
           :tweet="reply"
-          variant="byline"
+          :variant="variantFor(reply)"
         />
 
         <div
