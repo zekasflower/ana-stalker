@@ -261,9 +261,13 @@ function openMedia(item) {
             :ui="{ root: 'size-7 shrink-0' }"
           />
 
+          <!-- Each keeps its text direction to itself (`dir` isolates it).
+               An Arabic name otherwise pulls the "@" and any digits the
+               username starts with over to its side: "Omar عمر" with
+               @3omar_hn read "Omar 3@ عمر omar_hn". -->
           <p class="text-sm truncate">
-            <span class="font-semibold text-default">{{ tweet.author.name }}</span>
-            <span class="text-muted">
+            <span class="font-semibold text-default" dir="auto">{{ tweet.author.name }}</span>
+            <span class="text-muted" dir="ltr">
               @{{ tweet.author.handle }} ·
               <RouterLink :to="pagePath" class="hover:underline">{{ posted }}</RouterLink>
             </span>
@@ -279,9 +283,12 @@ function openMedia(item) {
           {{ posted }}
         </RouterLink>
 
+        <!-- Each item is a flex box of its own. Left as a list item, one
+             holding a button sits on a line of text, 2.5px above the plain
+             counts beside it. -->
         <ul
           v-if="showsStats"
-          class="flex items-center gap-x-2 text-muted shrink-0"
+          class="flex items-center gap-x-2 text-muted shrink-0 *:flex *:items-center"
         >
 
           <li v-for="stat in stats" :key="stat.key">

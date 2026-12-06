@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@blossom-carousel/vue": "^1.8.2",
+    "@internationalized/date": "^3.12.3",
     "@nuxt/ui": "^4.13.1",
     "@panzoom/panzoom": "^4.6.2",
     "@tailwindcss/vite": "^4.3.5",

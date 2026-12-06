@@ -5,9 +5,20 @@
      little past the 2px box, hence the visible overflow. The line stretches to
      the field's width rather than shrinking, as the design draws the shorter
      one under the profile page's form. -->
+<script setup>
+defineProps({
+  /**
+   * Draw it in the text colour instead of the accent, for the profile's
+   * search and date filters.
+   */
+  plain: { type: Boolean, default: false },
+})
+</script>
+
 <template>
   <svg
-    class="fill-primary overflow-visible"
+    class="overflow-visible"
+    :class="plain ? 'fill-(--ui-text)' : 'fill-primary'"
     fill-opacity="0.24"
     preserveAspectRatio="none"
     width="720" height="2" viewBox="0 0 720 2" xmlns="http://www.w3.org/2000/svg"

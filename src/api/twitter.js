@@ -268,6 +268,11 @@ function normalizeTweet(raw, depth = 0) {
   // id alone, with no author or text: nothing to show.
   if (!raw || depth > 2 || !raw.author?.userName) return null
 
+  // A repost of a tweet X no longer serves comes with an empty shell where
+  // the tweet would be. All that is left is "RT @them: ..." in the account's
+  // own name, which X doesn't list, so neither do we.
+  if (raw.retweeted_tweet && !raw.retweeted_tweet.author?.userName) return null
+
   const parts = tweetParts(raw)
 
   return {
@@ -311,8 +316,10 @@ async function request(path) {
     throw new TwitterApiError('The lookup service is rate limiting us. Try again shortly.', 'rate-limited')
   }
 
+  // The search's "couldn't be completed right now, retry in a few seconds"
+  // comes as a 503, and gets a code of its own so search() can do that.
   if (!response.ok) {
-    throw new TwitterApiError(`Lookup failed (${response.status}).`, 'http')
+    throw new TwitterApiError(`Lookup failed (${response.status}).`, response.status === 503 ? 'busy' : 'http')
   }
 
   const body = await response.json().catch(() => null)
@@ -365,23 +372,102 @@ export async function fetchTweets(userId, { cursor } = {}) {
   return toPage(body.data?.tweets, body, cursor)
 }
 
+// How many times a search is asked before giving up, and the wait between.
+const SEARCH_TRIES = 3
+const SEARCH_WAIT = 1500
+
+/**
+ * One page of a search, newest first. The service often answers that the
+ * search couldn't be completed right now and to retry in a few seconds
+ * (without charging for it), sometimes several times running, so that is
+ * what happens here before the failure is passed on.
+ */
+async function search(query, cursor) {
+  const params = new URLSearchParams({ query, queryType: 'Latest' })
+  if (cursor) params.set('cursor', cursor)
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request(`/tweet/advanced_search?${params}`)
+    } catch (error) {
+      if (error.code !== 'busy' || attempt === SEARCH_TRIES) throw error
+
+      await new Promise(resolve => setTimeout(resolve, SEARCH_WAIT))
+    }
+  }
+}
+
+/**
+ * What is typed in a profile's search field, made safe to put in a query.
+ * The search turns the whole query down (HTTP 400) over a bracket or a quote
+ * left open, so brackets go, and so do the quotes when one has no partner.
+ * The rest is passed as typed: "a phrase", -word, #tag and OR mean what they
+ * do on X, and anything it can't read just finds nothing.
+ */
+function searchWords(text) {
+  let words = String(text ?? '').replace(/[()]/g, ' ')
+
+  if ((words.match(/"/g)?.length ?? 0) % 2) words = words.replace(/"/g, ' ')
+
+  return words.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * What a profile's search field and dates add to a search for its tweets.
+ * Either, both or neither: nothing when neither is given.
+ *
+ * `text` is the words typed (see searchWords()). They go in brackets of
+ * their own, so an OR among them stays among them.
+ *
+ * `since` and `until` are moments in milliseconds, either one optional: from
+ * the first, up to but not including the second. Seconds rather than
+ * search's `since:2026-11-20` dates, which are cut at midnight UTC: the
+ * dates are picked, and the tweets dated, by the reader's own clock.
+ */
+function narrowedTo({ text, since, until } = {}) {
+  const terms = []
+  const words = searchWords(text)
+
+  if (words) terms.push(`(${words})`)
+  if (since != null) terms.push(`since_time:${Math.floor(since / 1000)}`)
+  if (until != null) terms.push(`until_time:${Math.floor(until / 1000)}`)
+
+  return terms.map(term => ` ${term}`).join('')
+}
+
+/**
+ * One page of the account's tweets with the words searched for, from the
+ * dates picked (see narrowedTo()), newest first: what the Tweets tab lists
+ * once either is set. The timeline can't be asked for words or dates, so
+ * this is a search, like the Media tab's: their posts, their reposts and the
+ * rest of their threads, without their replies to other people, as the
+ * timeline has it.
+ */
+export async function searchTweets(handle, { cursor, text, since, until } = {}) {
+  const body = await search(
+    `from:${handle} (filter:self_threads OR -filter:replies)${narrowedTo({ text, since, until })}`,
+    cursor,
+  )
+
+  return toPage(body.tweets, body, cursor)
+}
+
 /**
  * One page of the account's own posts with photos or videos, newest first:
  * what X's Media tab lists. The API has no endpoint for that, so this is a
  * search, which means it reaches only what X's search has indexed. Reposts
- * and replies are left out, as the timeline leaves them out.
+ * and replies are left out, as the timeline leaves them out. `text`, `since`
+ * and `until` keep it to the words searched for and the dates picked (see
+ * narrowedTo()).
  *
  * Asked for only when the Media tab is opened, or all the media is asked
  * for, so a profile that is only looked at doesn't pay for it.
  */
-export async function fetchMedia(handle, { cursor } = {}) {
-  const params = new URLSearchParams({
-    query: `from:${handle} filter:media -filter:retweets -filter:replies`,
-    queryType: 'Latest',
-  })
-  if (cursor) params.set('cursor', cursor)
-
-  const body = await request(`/tweet/advanced_search?${params}`)
+export async function fetchMedia(handle, { cursor, text, since, until } = {}) {
+  const body = await search(
+    `from:${handle} filter:media -filter:retweets -filter:replies${narrowedTo({ text, since, until })}`,
+    cursor,
+  )
 
   return toPage(body.tweets, body, cursor)
 }
@@ -407,15 +493,13 @@ const THREAD_MAX = 100
  * isn't listed again by itself, so a thread of the account's own reads as
  * one entry. `above` is empty when X no longer serves the parent (deleted,
  * or a locked account's).
+ *
+ * `text`, `since` and `until` keep the replies to the words searched for and
+ * the dates picked (see narrowedTo()). What they answer need not have the
+ * words, and can be older.
  */
-export async function fetchReplies(handle, { cursor } = {}) {
-  const params = new URLSearchParams({
-    query: `from:${handle} filter:replies`,
-    queryType: 'Latest',
-  })
-  if (cursor) params.set('cursor', cursor)
-
-  const body = await request(`/tweet/advanced_search?${params}`)
+export async function fetchReplies(handle, { cursor, text, since, until } = {}) {
+  const body = await search(`from:${handle} filter:replies${narrowedTo({ text, since, until })}`, cursor)
 
   const replies = (body.tweets ?? []).filter(raw => raw?.inReplyToId)
   const byId = new Map(replies.map(raw => [String(raw.id), raw]))

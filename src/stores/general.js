@@ -95,6 +95,12 @@ export const useGeneralStore = defineStore('general', {
     // handle (lowercased) -> { tweets, nextCursor }: every page fetched so
     // far, plus where the next one starts. A null cursor means the API has
     // no more.
+    //
+    // With a search or dates on the profile, this feed and the two below are
+    // kept once more for those, under the handle with the dates and then the
+    // words after it ("nasa 2026-11-20..2026-11-25 artemis", either left
+    // empty; see feedKey in TargetPage). No handle has a space in it, so the
+    // two never meet.
     timelines: {},
     // handle (lowercased) -> the same, for the Media tab: only the posts with
     // photos or videos. Absent until the tab is first opened.

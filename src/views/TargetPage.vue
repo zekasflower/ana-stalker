@@ -12,11 +12,13 @@ const view = ref('list')
 </script>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, reactive, ref, toRef, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRef, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { parseDate } from '@internationalized/date'
 
-import { fetchMedia, fetchProfile, fetchReplies, fetchTweet, fetchTweets } from '@/api/twitter'
+import { fetchMedia, fetchProfile, fetchReplies, fetchTweet, fetchTweets, searchTweets } from '@/api/twitter'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
+import { useNow } from '@/composables/useNow'
 import { useGeneralStore } from '@/stores/general'
 import { compactNumber, monthAndYear } from '@/utils/format'
 
@@ -83,34 +85,203 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
 const tab = ref('tweets')
 
 /*
+ * The dates under the tabs keep every tab to a stretch of days, either end
+ * left open. `from` and `to` are the fields: a calendar date each, as Nuxt
+ * UI's date field and calendar give them, or nothing. They start at the day
+ * the account was made and today, which is everything, so no limit at all.
+ * `dates` is what the feeds go by: the days as moments, once they are
+ * narrower than that, set a little after the fields settle. Typing a year
+ * passes through 0002, 0020 and 0202 on its way to 2026, and a day through
+ * 2 on its way to 25, and each would otherwise be looked up.
+ */
+const from = shallowRef(null)
+const to = shallowRef(null)
+const dates = ref(null)
+
+const X_BEGAN = '2006-03-21'
+
+/** A moment -> its day by the reader's clock, as a date field writes it. */
+function dayOf(moment) {
+  const date = new Date(moment)
+  if (Number.isNaN(date.getTime())) return ''
+
+  const pad = number => String(number).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** "2026-11-20" -> the moment that day starts by the reader's clock, or the
+ *  day `days` after it does. */
+function startOf(day, days = 0) {
+  const [year, month, date] = day.split('-').map(Number)
+  return new Date(year, month - 1, date + days).getTime()
+}
+
+// Nothing to find before the account was made, or after today. Written as a
+// date field's value reads ("2026-11-20"), which sorts as dates do, and as
+// the calendar dates the fields and their calendars are held to.
+const now = useNow()
+const firstDay = computed(() => dayOf(profile.value?.joinedAt) || X_BEGAN)
+const lastDay = computed(() => dayOf(now.value))
+const firstDate = computed(() => parseDate(firstDay.value))
+const lastDate = computed(() => parseDate(lastDay.value))
+
+// A field's date inside those two, written the same way. Anything else in
+// a field counts as empty.
+function dayIn(field) {
+  const day = field.value?.toString() ?? ''
+
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= firstDay.value && day <= lastDay.value ? day : ''
+}
+
+let settling = null
+
+/** Takes the fields as they stand. True when that changed the dates. */
+function applyDates() {
+  clearTimeout(settling)
+
+  const days = [from, to].map(dayIn)
+  // The wrong way round is read the right way round.
+  if (days[0] && days[1] && days[0] > days[1]) days.reverse()
+
+  // The first day there could be a tweet from, and today, are where the
+  // fields start: an end left there is an end left open.
+  const first = days[0] === firstDay.value ? '' : days[0]
+  const last = days[1] === lastDay.value ? '' : days[1]
+  const key = first || last ? `${first}..${last}` : ''
+
+  if (key === (dates.value?.key ?? '')) return false
+
+  dates.value = key
+    ? {
+        key,
+        since: first ? startOf(first) : undefined,
+        // The last day counts in full: up to the start of the day after.
+        until: last ? startOf(last, 1) : undefined,
+      }
+    : null
+
+  return true
+}
+
+// Picked on a tweet's page, dates go back to the feed, as picking a tab does.
+watch([from, to], () => {
+  clearTimeout(settling)
+  settling = setTimeout(() => { if (applyDates()) leaveTweet() }, 600)
+})
+
+// Back to everything: the day the account was made, to today.
+function clearDates() {
+  from.value = firstDate.value
+  to.value = lastDate.value
+
+  if (applyDates()) leaveTweet()
+}
+
+// The fields follow the two ends while they are still on them: From when
+// the profile arrives with the day it was made, To when midnight passes.
+watch(firstDate, (day, before) => {
+  if (!before || from.value?.compare(before) === 0) from.value = day
+}, { immediate: true })
+
+watch(lastDate, (day, before) => {
+  if (!before || to.value?.compare(before) === 0) to.value = day
+}, { immediate: true })
+
+// A day picked in a field's calendar is that field's date, there and then,
+// and the calendar is done. Picking the day it already had takes it away.
+function pickDay(field, day) {
+  field.model.value = day ?? null
+  field.open.value = false
+
+  if (applyDates()) leaveTweet()
+}
+
+onBeforeUnmount(() => clearTimeout(settling))
+
+/*
+ * The search field with them keeps every tab to the tweets with its words.
+ * `search` is the field and `words` what the feeds go by, set a little after
+ * the typing stops, or at once on Enter, so a word isn't looked up letter by
+ * letter.
+ */
+const search = ref('')
+const words = ref('')
+
+let searchSettling = null
+
+/** Takes the field as it stands. True when that changed the words. */
+function applySearch() {
+  clearTimeout(searchSettling)
+
+  const text = search.value.trim().replace(/\s+/g, ' ')
+  if (text === words.value) return false
+
+  words.value = text
+  return true
+}
+
+// Typed on a tweet's page, a search goes back to the feed, as the dates do.
+watch(search, () => {
+  clearTimeout(searchSettling)
+  searchSettling = setTimeout(searchNow, 800)
+})
+
+function searchNow() {
+  if (applySearch()) leaveTweet()
+}
+
+onBeforeUnmount(() => clearTimeout(searchSettling))
+
+// What the feeds are kept to, as the searches take it: the words, and the
+// dates as moments. Nothing when there are neither, and the feeds are the
+// account's own.
+const limits = computed(() => (words.value || dates.value
+  ? { text: words.value || undefined, since: dates.value?.since, until: dates.value?.until }
+  : null))
+
+// What the store keeps the open feeds under: the handle, with the dates and
+// then the words after it once there are either. Each is a feed of its own,
+// so going back to one, or to none, costs nothing.
+const feedKey = computed(() => (
+  limits.value
+    ? [username.value, dates.value?.key ?? '', words.value].join(' ')
+    : username.value
+))
+
+/*
  * Each tab's feed: what it has so far (null until its first page arrives),
  * where its next page starts, and how a page is fetched and kept. The
  * timeline, the replies with what they answer, and the posts with photos
- * and videos.
+ * and videos. Each is listed and kept under the feed's key, and fetched for
+ * the words searched for and the dates picked, if any.
  */
 const FEEDS = {
   tweets: {
-    list: handle => store.tweetsFor(handle),
-    cursor: handle => store.nextCursorFor(handle),
-    fetch: (account, cursor) => fetchTweets(account.id, { cursor }),
-    append: (handle, page) => store.appendTimeline(handle, page),
+    list: key => store.tweetsFor(key),
+    cursor: key => store.nextCursorFor(key),
+    // The timeline can't be asked for words or dates. With either it is a
+    // search.
+    fetch: (account, cursor) => (limits.value
+      ? searchTweets(account.handle, { cursor, ...limits.value })
+      : fetchTweets(account.id, { cursor })),
+    append: (key, page) => store.appendTimeline(key, page),
   },
   replies: {
-    list: handle => store.repliesByFor(handle),
-    cursor: handle => store.nextRepliesByCursorFor(handle),
-    fetch: (account, cursor) => fetchReplies(account.handle, { cursor }),
-    append: (handle, page) => store.appendRepliesBy(handle, page),
+    list: key => store.repliesByFor(key),
+    cursor: key => store.nextRepliesByCursorFor(key),
+    fetch: (account, cursor) => fetchReplies(account.handle, { cursor, ...limits.value }),
+    append: (key, page) => store.appendRepliesBy(key, page),
   },
   media: {
-    list: handle => store.mediaFor(handle),
-    cursor: handle => store.nextMediaCursorFor(handle),
-    fetch: (account, cursor) => fetchMedia(account.handle, { cursor }),
-    append: (handle, page) => store.appendMedia(handle, page),
+    list: key => store.mediaFor(key),
+    cursor: key => store.nextMediaCursorFor(key),
+    fetch: (account, cursor) => fetchMedia(account.handle, { cursor, ...limits.value }),
+    append: (key, page) => store.appendMedia(key, page),
   },
 }
 
 /** What the open tab lists. */
-const feed = computed(() => FEEDS[tab.value].list(username.value) ?? [])
+const feed = computed(() => FEEDS[tab.value].list(feedKey.value) ?? [])
 
 /**
  * The list's entries: a tweet on its own, or the parts of a thread the
@@ -139,8 +310,9 @@ const feedGroups = computed(() => {
 })
 
 // The pinned tweet heads the Tweets tab, in either layout. As on X, the
-// other tabs have none.
-const pin = computed(() => (tab.value === 'tweets' ? pinned.value : null))
+// other tabs have none, and neither do tweets kept to some words or dates:
+// it is among them if it belongs there.
+const pin = computed(() => (tab.value === 'tweets' && !limits.value ? pinned.value : null))
 
 /**
  * In the grid, a card's still opens the media of every card in it, in the
@@ -161,14 +333,29 @@ function openGridMedia(tweet) {
 const feedNote = computed(() => {
   if (profile.value?.isProtected) return 'These tweets are protected'
 
-  // Until the tab's first page is in, the loader stands there instead.
-  if (tab.value === 'media') {
-    return store.mediaFor(username.value)?.length === 0 ? 'No media yet' : ''
+  // Until the feed's first page is in, the loader stands there instead.
+  const nothing = FEEDS[tab.value].list(feedKey.value)?.length === 0
+
+  if (limits.value) {
+    if (!nothing) return ''
+
+    if (words.value) {
+      return {
+        tweets: 'No tweets found',
+        replies: 'No replies found',
+        media: 'No media found',
+      }[tab.value]
+    }
+
+    return {
+      tweets: 'No tweets in these dates',
+      replies: 'No replies in these dates',
+      media: 'No media in these dates',
+    }[tab.value]
   }
 
-  if (tab.value === 'replies') {
-    return store.repliesByFor(username.value)?.length === 0 ? 'No replies yet' : ''
-  }
+  if (tab.value === 'media') return nothing ? 'No media yet' : ''
+  if (tab.value === 'replies') return nothing ? 'No replies yet' : ''
 
   if (!tweets.value.length && !pinned.value) return 'No tweets yet'
 
@@ -254,43 +441,53 @@ function tryAgain() {
  * sits after the last tweet. When it comes within reach the next page of
  * the open tab is fetched and appended, until the API says there is no more.
  * The timeline's first page comes with the profile (see load()); the other
- * tabs' is fetched the same way as the rest, the first time the tab is open.
+ * tabs' is fetched the same way as the rest, the first time the tab is open,
+ * and so is every tab's for the words searched for or the dates picked.
  * "See all media" pages the Media tab's feed too, whichever tab is open.
  */
 const sentinel = ref(null)
-// Each tab pages on its own: one loading doesn't hold the other up.
-const loadingMore = reactive({ tweets: false, replies: false, media: false })
+// The pages on their way, each as its tab and feed. Each tab pages on its
+// own: one loading doesn't hold the other up. Nor does a page still out for
+// a search or dates since changed. That one is kept for its own feed when it
+// comes, and the feed now open asks for its own.
+const pagesOut = reactive(new Set())
+const loadingMore = reactive({
+  tweets: computed(() => pagesOut.has(`tweets ${feedKey.value}`)),
+  replies: computed(() => pagesOut.has(`replies ${feedKey.value}`)),
+  media: computed(() => pagesOut.has(`media ${feedKey.value}`)),
+})
 // Set when a page fails to arrive. That tab's paging then waits for
 // "Try again" rather than asking again on every scroll.
 const loadMoreFailed = reactive({ tweets: false, replies: false, media: false })
 let endWatcher = null
 
 async function loadMore(which = tab.value) {
-  const handle = username.value
-  const account = store.profileFor(handle)
+  const key = feedKey.value
+  const out = `${which} ${key}`
+  const account = store.profileFor(username.value)
 
-  if (!account || account.isProtected || loadingMore[which] || loadMoreFailed[which]) return
+  if (!account || account.isProtected || pagesOut.has(out) || loadMoreFailed[which]) return
 
   const source = FEEDS[which]
-  const cursor = source.cursor(handle)
-  const notAskedFor = which !== 'tweets' && !source.list(handle)
+  const cursor = source.cursor(key)
+  const notAskedFor = (which !== 'tweets' || Boolean(limits.value)) && !source.list(key)
 
   if (!cursor && !notAskedFor) return
 
-  loadingMore[which] = true
+  pagesOut.add(out)
 
   try {
-    source.append(handle, await source.fetch(account, cursor))
+    source.append(key, await source.fetch(account, cursor))
   } catch {
-    // Only if the reader is still on the profile it was for.
-    if (handle === username.value) loadMoreFailed[which] = true
+    // Only if the reader is still on the feed it was for.
+    if (key === feedKey.value) loadMoreFailed[which] = true
   } finally {
-    loadingMore[which] = false
+    pagesOut.delete(out)
   }
 
-  // Also after a failure: if it was for a profile or tab since left, the one
-  // now on screen may be waiting at its end. (After one for this profile and
-  // tab, loadMore() declines until "Try again".)
+  // Also after a failure: if it was for a profile, tab, search or dates
+  // since left, the feed now on screen may be waiting at its end. (After one
+  // for this feed, loadMore() declines until "Try again".)
   recheckEnd()
 }
 
@@ -301,13 +498,14 @@ function tryMoreAgain() {
 
 /*
  * "See all media", under the tabs: the viewer over everything the Media tab
- * lists, from the newest. It shows that tab's feed, so the first page is
+ * lists, from the newest. It shows that tab's feed, kept to the words
+ * searched for and the dates picked like the tab is, so the first page is
  * fetched here if the tab was never opened. The viewer asks for each next
  * one as the end of what it has comes near (MediaViewer), and it joins the
  * strip as it arrives.
  */
-const allMedia = computed(() => (store.mediaFor(username.value) ?? []).flatMap(viewerItems))
-// The handle whose media the viewer is paging through, while it is.
+const allMedia = computed(() => (store.mediaFor(feedKey.value) ?? []).flatMap(viewerItems))
+// The feed whose media the viewer is paging through, while it is.
 const showingAllOf = ref(null)
 
 // What the viewer pages with. A page that fails ends it, as it ends the
@@ -316,32 +514,32 @@ const allMediaPaging = {
   load: () => loadMore('media'),
   loading: toRef(loadingMore, 'media'),
   left: computed(() => (
-    Boolean(store.nextMediaCursorFor(username.value)) && !loadMoreFailed.media
+    Boolean(store.nextMediaCursorFor(feedKey.value)) && !loadMoreFailed.media
   )),
 }
 
 // The first page is on its way, for this button or for the Media tab.
-const mediaOpening = computed(() => loadingMore.media && !store.mediaFor(username.value))
+const mediaOpening = computed(() => loadingMore.media && !store.mediaFor(feedKey.value))
 // Nothing to open: the tweets can't be read, or the feed came back empty.
 const noMedia = computed(() => (
-  Boolean(profile.value?.isProtected) || store.mediaFor(username.value)?.length === 0
+  Boolean(profile.value?.isProtected) || store.mediaFor(feedKey.value)?.length === 0
 ))
 
 async function seeAllMedia() {
-  const handle = username.value
+  const key = feedKey.value
 
   // A page that failed before, the first or a later one, is asked for again:
   // the click is the retry.
   loadMoreFailed.media = false
 
-  if (!store.mediaFor(handle)) {
+  if (!store.mediaFor(key)) {
     await loadMore('media')
 
-    if (handle !== username.value) return
+    if (key !== feedKey.value) return
 
     // It didn't come. The Media tab is where that is said, with its
     // "Try again", so the reader is taken there.
-    if (!store.mediaFor(handle)) {
+    if (!store.mediaFor(key)) {
       tab.value = 'media'
       leaveTweet()
       return
@@ -350,7 +548,7 @@ async function seeAllMedia() {
 
   if (!allMedia.value.length) return
 
-  showingAllOf.value = handle
+  showingAllOf.value = key
   viewer.show(allMedia.value, 0, allMediaPaging)
 }
 
@@ -358,24 +556,33 @@ watch(viewer.open, isOpen => {
   if (!isOpen) showingAllOf.value = null
 })
 
-watch([showingAllOf, allMedia], ([handle, list]) => {
-  if (!handle || handle !== username.value) return
+watch([showingAllOf, allMedia], ([key, list]) => {
+  if (!key || key !== feedKey.value) return
 
   if (list.length > viewer.items.value.length) viewer.items.value = list
 })
 
-// The Replies or Media tab's first page didn't come. With no posts to end,
-// its failure stands where they would be, laid out like a profile that
-// wouldn't load, rather than as "Couldn't load more" at the end of the feed.
+// A feed's first page didn't come: the Replies or Media tab's, or any tab's
+// for a search or the dates picked. (The timeline's own comes with the
+// profile.) With no posts to end, its failure stands where they would be,
+// laid out like a profile that wouldn't load, rather than as "Couldn't load
+// more" at the end of the feed.
 const firstPageFailed = computed(() => (
-  tab.value !== 'tweets' && loadMoreFailed[tab.value] && !FEEDS[tab.value].list(username.value)
+  (tab.value !== 'tweets' || Boolean(limits.value))
+  && loadMoreFailed[tab.value] && !FEEDS[tab.value].list(feedKey.value)
 ))
 
-// For screen readers: a tab's first page isn't "more" of anything.
-const loadingLabel = computed(() => {
-  if (tab.value === 'tweets' || FEEDS[tab.value].list(username.value)) return 'Loading more tweets'
+const couldntLoad = computed(() => ({
+  tweets: 'Couldn’t load tweets',
+  replies: 'Couldn’t load replies',
+  media: 'Couldn’t load media',
+}[tab.value]))
 
-  return tab.value === 'replies' ? 'Loading replies' : 'Loading media'
+// For screen readers: a feed's first page isn't "more" of anything.
+const loadingLabel = computed(() => {
+  if (FEEDS[tab.value].list(feedKey.value)) return 'Loading more tweets'
+
+  return { tweets: 'Loading tweets', replies: 'Loading replies', media: 'Loading media' }[tab.value]
 })
 
 /**
@@ -427,14 +634,29 @@ watch(username, () => {
   loadMoreFailed.replies = false
   loadMoreFailed.media = false
   tab.value = 'tweets'
+  // The next profile starts with all of its own. (Not clearDates(), which
+  // would also leave a tweet's page the reader has just arrived at.)
+  from.value = firstDate.value
+  to.value = lastDate.value
+  applyDates()
+  search.value = ''
+  applySearch()
 
   recheckEnd()
 })
 
-// Another tab or layout starts from its top, and may leave the end of the
-// feed in reach at once: that is how the Replies and Media tabs' first page
-// is asked for.
-watch([tab, view], () => {
+// Other words or dates are other feeds: a page that failed for the last
+// ones says nothing about these.
+watch([words, dates], () => {
+  loadMoreFailed.tweets = false
+  loadMoreFailed.replies = false
+  loadMoreFailed.media = false
+})
+
+// Another tab, layout, search or stretch of dates starts from its top, and
+// may leave the end of the feed in reach at once: that is how a feed's first
+// page is asked for, other than the timeline's own.
+watch([tab, view, words, dates], () => {
   window.scrollTo({ top: 0 })
   recheckEnd()
 })
@@ -455,6 +677,56 @@ const viewTabs = [
   { label: 'List', value: 'list' },
   { label: 'Grid', value: 'grid' },
 ]
+
+// The search field, dressed as the form's: no box, with the Stalk field's
+// room above and below its words, and flush with the column at the sides.
+// Its words are set like the tabs', in the text colour, and its placeholder
+// muted, as the date fields' are, with none of the accent.
+const searchFieldUi = {
+  root: 'w-full',
+  // At md and up, as the Stalk field sets its own size.
+  base: 'px-0 py-1.5 rounded-none ring-0 md:text-sm font-medium text-default placeholder:text-muted',
+}
+
+// The row the two fields sit in, as wide as the profile column. Their
+// calendars open under it, each on its field's side: From's from the row's
+// start, To's back from its end, so neither reaches over the tweets.
+const datesRow = ref(null)
+
+const dateFields = [
+  { label: 'From', model: from, open: ref(false), align: 'start' },
+  { label: 'To', model: to, open: ref(false), align: 'end' },
+]
+
+// Nuxt UI's date field, dressed as the form's field: no box, the dates in
+// the text colour, the parts not filled in yet muted, and the part being
+// typed in tinted with the text colour, with none of the accent. The parts
+// are narrowed to fit two fields side by side.
+const dateFieldUi = {
+  base: 'p-0 rounded-none font-normal text-default',
+  segment: `
+    rounded-none data-placeholder:text-muted focus:bg-inverted/15
+    data-[segment=day]:w-6 data-[segment=month]:w-7 data-[segment=year]:w-9
+  `,
+}
+
+// Its calendar, in the page's own colours: squared like the buttons, the
+// picked day filled with the text colour rather than the accent, everything
+// around the days muted.
+const calendarPopoverUi = {
+  content: 'rounded-none shadow-none bg-secondary ring-oil/30 dark:ring-zinc-700',
+}
+
+const calendarUi = {
+  headCell: 'rounded-none font-medium text-muted',
+  // Nuxt UI's neutral fill is plain white. This one is the page's own text
+  // colour, with the page's colour on it, like the Stalk button reversed.
+  cellTrigger: 'rounded-none data-selected:bg-(color:--ui-text) data-selected:text-secondary',
+}
+
+// The calendar's own buttons are ghost ones, whose hover is a grey box.
+// These are the plain kind the rest of the page uses.
+const calendarButton = { variant: 'link' }
 
 // The selected tab and its underline take the text colour, not the accent.
 // Unselected ones are muted, which is the component's default.
@@ -631,6 +903,105 @@ const tabsUi = {
           >
             See all media
           </UButton>
+
+          <!-- The words every tab is kept to, in the form's own kind of
+               field: plain text over its drawn line, with its name inside it
+               until something is typed, as the Stalk field has. -->
+          <div class="flex flex-col">
+            <UInput
+              v-model="search"
+              variant="none"
+              size="xs"
+              dir="auto"
+              placeholder="Search"
+              aria-label="Search"
+              autocomplete="off"
+              enterkeyhint="search"
+              :ui="searchFieldUi"
+              @keydown.enter="searchNow"
+            />
+
+            <BaseBorder plain class="w-full" />
+          </div>
+
+          <!-- The dates every tab is kept to. Each is typed into the field,
+               day first, or picked from the calendar its icon opens, over
+               the form's drawn line. -->
+          <div ref="datesRow" class="flex items-start gap-x-4">
+            <div
+              v-for="field in dateFields"
+              :key="field.label"
+              class="flex items-center gap-x-2 text-sm font-medium text-muted"
+            >
+              {{ field.label }}
+
+              <!-- As wide as the field and its icon: `w-0 min-w-full` keeps
+                   the drawn line, 720px by itself, from stretching it. -->
+              <span class="flex flex-col">
+                <span class="flex items-center gap-x-1">
+                  <UInputDate
+                    v-model="field.model.value"
+                    variant="none"
+                    size="xs"
+                    locale="en-GB"
+                    :min-value="firstDate"
+                    :max-value="lastDate"
+                    :aria-label="`${field.label} date`"
+                    :ui="dateFieldUi"
+                  />
+
+                  <!-- The calendar opens under the row, on its own field's
+                       side of it, rather than hanging off the icon. -->
+                  <UPopover
+                    v-model:open="field.open.value"
+                    :reference="datesRow ?? undefined"
+                    :content="{ align: field.align, sideOffset: 8 }"
+                    :ui="calendarPopoverUi"
+                  >
+                    <UButton
+                      variant="link"
+                      color="neutral"
+                      size="xs"
+                      icon="lucide:calendar"
+                      :aria-label="`Pick the ${field.label.toLowerCase()} date`"
+                      :ui="{ base: 'p-0.5 text-muted' }"
+                    />
+
+                    <template #content>
+                      <UCalendar
+                        :model-value="field.model.value"
+                        color="neutral"
+                        size="sm"
+                        locale="en-GB"
+                        :year-controls="false"
+                        :min-value="firstDate"
+                        :max-value="lastDate"
+                        :prev-month="calendarButton"
+                        :next-month="calendarButton"
+                        :view-control="calendarButton"
+                        :ui="calendarUi"
+                        class="p-2"
+                        @update:model-value="pickDay(field, $event)"
+                      />
+                    </template>
+                  </UPopover>
+                </span>
+
+                <BaseBorder plain class="w-0 min-w-full" />
+              </span>
+            </div>
+          </div>
+
+          <UButton
+            v-if="dates"
+            variant="link"
+            color="neutral"
+            size="md"
+            class="self-start p-0"
+            @click="clearDates"
+          >
+            Clear dates
+          </UButton>
         </div>
       </div>
       <!-- min-w-0 lets a wide row of media scroll inside its tweet instead of
@@ -672,7 +1043,7 @@ const tabsUi = {
             role="status"
             class="pt-12 flex flex-col items-center gap-y-1 text-center"
           >
-            <p>{{ tab === 'replies' ? 'Couldn’t load replies' : 'Couldn’t load media' }}</p>
+            <p>{{ couldntLoad }}</p>
             <ULink class="text-sm text-primary underline" @click="tryMoreAgain">
               Try again
             </ULink>

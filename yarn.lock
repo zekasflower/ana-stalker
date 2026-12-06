@@ -205,7 +205,7 @@
   dependencies:
     "@iconify/types" "^2.0.0"
 
-"@internationalized/date@^3.12.4":
+"@internationalized/date@^3.12.3", "@internationalized/date@^3.12.4":
   version "3.12.4"
   resolved "https://registry.yarnpkg.com/@internationalized/date/-/date-3.12.4.tgz#a391e01d54ca80b3cb4c3d5040d46a0b26c3f20f"
   integrity sha512-M1dEn4c1U1HsSlaVR8upZtSqvXrTkHDfv18H01uCSJyjVLDxnBR38v/fMxecmlwXKR4i9HeZcmgQAPE6A+aGJQ==
