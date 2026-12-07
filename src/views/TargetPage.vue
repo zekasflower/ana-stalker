@@ -12,7 +12,7 @@ const view = ref('list')
 </script>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRef, watch, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, shallowRef, toRef, useTemplateRef, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { parseDate } from '@internationalized/date'
 
@@ -244,6 +244,24 @@ function searchNow() {
 
 onBeforeUnmount(() => clearTimeout(searchSettling))
 
+// The X in the field: the words go at once, without the pause typing gets,
+// and the field keeps the focus for the next search.
+const searchField = useTemplateRef('searchField')
+
+function clearSearch() {
+  search.value = ''
+  searchNow()
+  searchField.value?.inputRef?.focus()
+}
+
+// From a note that the words or dates found nothing, back to all of the
+// account's tweets: the words and the dates both go, at once.
+function showEverything() {
+  search.value = ''
+  applySearch()
+  clearDates()
+}
+
 // What the feeds are kept to, as the searches take it: the words, and the
 // dates as moments. Nothing when there are neither, and the feeds are the
 // account's own.
@@ -376,6 +394,13 @@ const feedNote = computed(() => {
   if (!tweets.value.length && !pinned.value) return 'No tweets yet'
 
   return ''
+})
+
+// The way back the note offers when the words or dates found nothing, named
+// for what was asked: the words, or the dates alone. Either clears both.
+const noteClears = computed(() => {
+  if (!feedNote.value || !limits.value || profile.value?.isProtected) return ''
+  return words.value ? 'Clear search' : 'Clear dates'
 })
 
 const stats = computed(() => [
@@ -735,11 +760,20 @@ const viewTabs = [
 // room above and below its words, and flush with the column at the sides.
 // Its words are set like the tabs', in the text colour, and its placeholder
 // muted, as the date fields' are, with none of the accent.
-const searchFieldUi = {
+//
+// Once something is typed, its X stands at the right end, flush with the
+// line, and the words keep clear of it. On the right whichever way they
+// read, so the room is kept on the right too, not at the words' end, which
+// for Arabic is the left.
+const searchFieldUi = computed(() => ({
   root: 'w-full',
   // At md and up, as the Stalk field sets its own size.
-  base: 'px-0 py-1.5 rounded-none ring-0 md:text-sm font-medium text-default placeholder:text-muted',
-}
+  base: [
+    'px-0 py-1.5 rounded-none ring-0 md:text-sm font-medium text-default placeholder:text-muted',
+    search.value && 'pe-0 pr-6',
+  ],
+  trailing: 'pe-0',
+}))
 
 // The row the two fields sit in, as wide as the profile column. Their
 // calendars open under it, each on its field's side: From's from the row's
@@ -959,6 +993,7 @@ const tabsUi = {
                until something is typed, as the Stalk field has. -->
           <div class="flex flex-col">
             <UInput
+              ref="searchField"
               v-model="search"
               variant="none"
               size="xs"
@@ -969,7 +1004,21 @@ const tabsUi = {
               enterkeyhint="search"
               :ui="searchFieldUi"
               @keydown.enter="searchNow"
-            />
+            >
+              <!-- Clears the words, in the muted icon style of the calendar
+                   buttons under it. -->
+              <template v-if="search" #trailing>
+                <UButton
+                  variant="link"
+                  color="neutral"
+                  size="xs"
+                  icon="lucide:x"
+                  aria-label="Clear search"
+                  :ui="{ base: 'p-0.5 text-muted' }"
+                  @click="clearSearch"
+                />
+              </template>
+            </UInput>
 
             <BaseBorder plain class="w-full" />
           </div>
@@ -1080,8 +1129,8 @@ const tabsUi = {
         </template>
 
         <template v-else>
-          <!-- Keyed like the rest, so its bookmark and copied states don't carry
-               over to the next profile's pin. -->
+          <!-- Keyed like the rest, so its copied state doesn't carry over to
+               the next profile's pin. -->
           <BaseTweet
             v-if="pin && view === 'list'"
             :key="pin.id"
@@ -1089,8 +1138,15 @@ const tabsUi = {
             variant="pinned"
           />
 
+          <!-- After words or dates that found nothing, the way back to
+               everything follows in the same sentence, as Try again does
+               under the tweets. -->
           <p v-if="feedNote" class="pt-12 text-center text-sm text-muted">
-            {{ feedNote }}
+            {{ feedNote }}<template v-if="noteClears">.
+              <ULink class="text-primary underline" @click="showEverything">
+                {{ noteClears }}
+              </ULink>
+            </template>
           </p>
 
           <div

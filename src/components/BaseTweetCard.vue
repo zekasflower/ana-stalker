@@ -1,10 +1,11 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { useNow } from '@/composables/useNow'
 import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { vShimmer } from '@/directives/shimmer'
+import { useBookmarksStore } from '@/stores/bookmarks'
 import { tweetDate } from '@/utils/format'
 
 const props = defineProps({
@@ -38,7 +39,9 @@ const parts = computed(() => (
   props.tweet.parts.length ? props.tweet.parts : (props.tweet.quoted?.parts ?? [])
 ))
 
-const isBookmarked = ref(false)
+// The same bookmark as the list's (BaseTweet).
+const bookmarks = useBookmarksStore()
+const isBookmarked = computed(() => bookmarks.has(props.tweet.id))
 
 // The still opens full screen, and not the tweet's page as well; the grid
 // says what comes with it (MediaViewer).
@@ -90,7 +93,7 @@ const openOnClick = useOpenOnClick(pagePath)
             base: 'p-0.5 text-muted',
             leadingIcon: isBookmarked && '*:stroke-primary *:fill-primary'
           }"
-          @click="isBookmarked = !isBookmarked"
+          @click="bookmarks.toggle(tweet)"
         />
 
         <UButton

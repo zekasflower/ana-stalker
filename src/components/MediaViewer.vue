@@ -6,6 +6,8 @@ import Panzoom from '@panzoom/panzoom'
 import { useBusy } from '@/composables/useBusy'
 import { useMediaViewer } from '@/composables/useMediaViewer'
 import { vShimmer } from '@/directives/shimmer'
+import { useBookmarksStore } from '@/stores/bookmarks'
+import { useGeneralStore } from '@/stores/general'
 
 const { open, items, index, more } = useMediaViewer()
 const busy = useBusy()
@@ -344,14 +346,23 @@ async function download() {
   }
 }
 
-// Kept here only, like every bookmark button until bookmarks are built.
-const bookmarked = reactive(new Set())
-const isBookmarked = computed(() => bookmarked.has(current.value?.tweetId))
+// The bookmark of the tweet the media is from, the one on the tweet itself
+// (stores/bookmarks). All the viewer has is its id, so the tweet is found
+// where it was shown: among those fetched, or among the saved ones.
+const bookmarks = useBookmarksStore()
+const general = useGeneralStore()
+const isBookmarked = computed(() => bookmarks.has(current.value?.tweetId))
 
 function toggleBookmark() {
   const id = current.value.tweetId
-  if (bookmarked.has(id)) bookmarked.delete(id)
-  else bookmarked.add(id)
+
+  if (bookmarks.has(id)) {
+    bookmarks.remove(id)
+    return
+  }
+
+  const tweet = general.tweetFor(id) ?? bookmarks.find(id)
+  if (tweet) bookmarks.add(tweet)
 }
 
 // Black like the tweet's carousel arrows, except on the dark page, which is

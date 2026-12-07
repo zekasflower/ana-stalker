@@ -51,6 +51,13 @@ const routes = [
     component: () => import('@/views/TargetsPage.vue'),
   },
 
+  // The tweets saved with the bookmark button.
+  {
+    path: '/bookmarks',
+    name: 'bookmarks',
+    component: () => import('@/views/BookmarksPage.vue'),
+  },
+
   {
     path: '/:pathMatch(.*)*',
     redirect: '/',

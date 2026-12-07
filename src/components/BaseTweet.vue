@@ -6,6 +6,7 @@ import { useNow } from '@/composables/useNow'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { vShimmer } from '@/directives/shimmer'
 import { useOpenOnClick } from '@/composables/useOpenOnClick'
+import { useBookmarksStore } from '@/stores/bookmarks'
 import { isRtl } from '@/utils/direction'
 import { compactNumber, tweetDate } from '@/utils/format'
 
@@ -22,6 +23,9 @@ const props = defineProps({
    * byline — on a tweet's page, a tweet someone other than the profile
    *          wrote, a reply or the tweet itself: author shown, with the
    *          engagement row.
+   * bookmark — on the Bookmarks page, where anyone's tweets sit together:
+   *          author shown, with the engagement row, and their picture
+   *          larger, out to the left of the column.
    *
    * None is boxed: the design's frame read as noise, and a line over a
    * repost opened a block that never closed. So reposts and the pin say what
@@ -111,7 +115,10 @@ async function copyLink() {
 
 onBeforeUnmount(() => clearTimeout(copiedTimer))
 
-const isBookmarked = ref(false)
+// Saved in the browser for the Bookmarks page (stores/bookmarks). A repost
+// comes here as the tweet reposted, so that's the one kept.
+const bookmarks = useBookmarksStore()
+const isBookmarked = computed(() => bookmarks.has(props.tweet.id))
 
 const MEDIA_MAX_WIDTH = 360
 const MEDIA_MAX_HEIGHT = 400
@@ -226,6 +233,7 @@ function openMedia(item) {
   <section
     class="flex flex-col gap-y-1"
     :class="[
+      variant === 'bookmark' && 'relative',
       variant === 'quoted' && ['mt-2 border-oil/30 dark:border-zinc-700', quoteLine],
       highlighted && 'p-3 bg-oil/5 dark:bg-zinc-700/20',
       opensPage && 'cursor-pointer [&_img]:cursor-default [&_video]:cursor-default'
@@ -233,6 +241,17 @@ function openMedia(item) {
     data-tweet
     v-on="openOnClick"
   >
+    <!-- As in the design's Bookmarks page: the author's picture beside the
+         tweet, its top level with the author line, so the tweets themselves
+         line up down the column whoever wrote them. -->
+    <UAvatar
+      v-if="variant === 'bookmark'"
+      v-shimmer
+      :src="tweet.author.avatar ?? undefined"
+      :alt="tweet.author.name"
+      :ui="{ root: 'absolute top-0 -left-[46px] size-9' }"
+    />
+
     <!-- What it is, on a small row of its own above the tweet: muted for a
          repost, in the text colour for the pin, which stands out on purpose. -->
     <p
@@ -257,6 +276,7 @@ function openMedia(item) {
       <header class="flex items-center justify-between gap-x-3">
         <div v-if="showsAuthor" class="flex items-center gap-x-1.5 min-w-0">
           <UAvatar
+            v-if="variant !== 'bookmark'"
             v-shimmer
             :src="tweet.author.avatar ?? undefined"
             :alt="tweet.author.name"
@@ -326,7 +346,7 @@ function openMedia(item) {
                 base: 'p-0.5 text-muted',
                 leadingIcon: isBookmarked && '*:stroke-primary *:fill-primary'
               }"
-              @click="isBookmarked = !isBookmarked"
+              @click="bookmarks.toggle(tweet)"
             />
           </li>
 
