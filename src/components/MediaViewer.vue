@@ -396,13 +396,13 @@ const ARROW = [
           <ol
             v-if="hasMany"
             ref="strip"
-            class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center gap-x-2 max-w-[calc(100%-19rem)] overflow-x-auto [scrollbar-width:none]"
+            class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center gap-x-1 max-w-[calc(100%-19rem)] overflow-x-auto [scrollbar-width:none]"
             @scroll.passive="askForMore"
           >
             <li v-for="(item, i) in items" :key="item.key" class="shrink-0">
               <button
                 type="button"
-                class="relative block h-8 w-[39px] cursor-pointer"
+                class="relative block h-10 w-8 cursor-pointer"
                 :class="i === index && 'border-2 border-black-pearl dark:border-elusive-blue'"
                 :aria-label="`Media ${i + 1} of ${items.length}`"
                 :aria-current="i === index || undefined"
@@ -426,7 +426,7 @@ const ARROW = [
             <li
               v-if="moreLeft"
               role="status"
-              class="relative shrink-0 h-8 w-[39px]"
+              class="relative shrink-0 h-10 w-8"
             >
               <template v-if="loadingMore">
                 <span class="shimmer block size-full" aria-hidden="true" />

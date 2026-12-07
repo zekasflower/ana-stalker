@@ -53,8 +53,9 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
         class="relative flex gap-x-6"
       >
         <!-- The middle of the banner, as tall as the row: a long bio makes
-             it taller. -->
-        <div class="relative w-[375px] min-h-20 shrink-0 overflow-hidden">
+             it taller. As wide as the profile's column from 1280px, and
+             240px below that, as the tablet design draws it. -->
+        <div class="relative w-60 xl:w-[375px] min-h-20 shrink-0 overflow-hidden">
           <img
             v-if="target.banner && !brokenBanners.has(target.handle)"
             v-shimmer

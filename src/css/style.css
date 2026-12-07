@@ -33,6 +33,20 @@
   @variant md {
     --ui-header-height: 4.5rem;
   }
+
+  /* The thinnest line a screen can draw: one of its own pixels. That's half
+     a CSS pixel on most Macs and phones and about a third on the sharpest
+     phones (a touch over, so rounding can't lose it), but a whole one where
+     a pixel can't be split. */
+  --hairline: 1px;
+
+  @media (resolution >= 2dppx) {
+    --hairline: 0.5px;
+  }
+
+  @media (resolution >= 3dppx) {
+    --hairline: 0.35px;
+  }
 }
 
 .dark {

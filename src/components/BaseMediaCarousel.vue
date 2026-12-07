@@ -3,10 +3,17 @@ import { useId, useTemplateRef } from 'vue'
 import { BlossomCarousel, useBlossomNavigation } from '@blossom-carousel/vue'
 import '@blossom-carousel/vue/style.css'
 
-defineProps({
+const props = defineProps({
   /** One slide each, drawn by the default slot from `item`. */
   items: { type: Array, required: true },
+  /** The space between each slide and the next, as CSS lengths: 4px each when not given. */
+  gaps: { type: Array, default: null },
 })
+
+function spaceBefore(index) {
+  if (index === 0) return null
+  return props.gaps?.[index - 1] ?? '4px'
+}
 
 // The arrows find their strip by its id.
 const id = useId()
@@ -58,7 +65,7 @@ function step(direction) {
       <div
         v-for="(item, index) in items"
         :key="item.id ?? index"
-        class="not-first:ms-1"
+        :style="{ marginInlineStart: spaceBefore(index) }"
         @pointerdown="keepToVideo"
       >
         <slot :item="item" />

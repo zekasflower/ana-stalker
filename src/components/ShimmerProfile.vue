@@ -1,10 +1,11 @@
 <!-- A profile on its way, in its broad strokes: the banner, the picture in
      its ring of the page's colour, where the profile column has them, then a
-     bar for the name and two lines of text. -->
+     bar for the name and two lines of text. The banner has the real one's
+     shape, three times as wide as it's tall. -->
 <template>
   <div class="space-y-3" aria-hidden="true">
     <header>
-      <span class="shimmer block h-[150px] w-full" />
+      <span class="shimmer block aspect-3/1 w-full" />
 
       <div class="-mt-6 px-4">
         <span class="block size-28 p-2 rounded-full bg-secondary">

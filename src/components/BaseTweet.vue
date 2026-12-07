@@ -70,6 +70,12 @@ const posted = computed(() => tweetDate(props.tweet.date, now.value))
 
 const showsStats = computed(() => props.variant !== 'quoted')
 
+// Someone else's tweet in the feed column, a repost or one on a tweet's page.
+// Below 1280px that column is narrower, so the author takes a line of their
+// own and the date moves down beside the actions, as the tablet design draws
+// it. The Bookmarks page's column stays 600 wide, so its row stays whole.
+const authorOnOwnLine = computed(() => props.variant === 'repost' || props.variant === 'byline')
+
 const stats = computed(() => [
   { key: 'replies', icon: 'lucide:reply', value: props.tweet.stats.replies },
   { key: 'retweets', icon: 'lucide:repeat-2', value: props.tweet.stats.retweets },
@@ -124,7 +130,8 @@ const MEDIA_MAX_WIDTH = 360
 const MEDIA_MAX_HEIGHT = 400
 // The shortest a carousel gets: about 16:9 at MEDIA_MAX_WIDTH.
 const MEDIA_MIN_HEIGHT = 200
-// The space between the two in a pair: gap-x-1.
+// The space between the two in a pair (gap-x-1), and between photos in a
+// carousel until they get narrow: see carouselGaps.
 const MEDIA_GAP = 4
 
 const mediaSized = computed(() => props.tweet.media.every(item => item.width && item.height))
@@ -164,6 +171,31 @@ const sharedMediaHeight = computed(() => {
   )
 
   return Math.max(MEDIA_MIN_HEIGHT, Math.floor(Math.min(...heights)))
+})
+
+/**
+ * The space between each item in the carousel and the next. It's MEDIA_GAP
+ * between photos 256px wide or more, a pixel less for every 64px narrower,
+ * and under 64px a hairline, the thinnest line the screen draws, but never
+ * nothing. So a picture posted cut into thin strips reads as one again,
+ * while separate photos stay apart. It goes by the wider of the two, so a
+ * whole photo beside the strips keeps its space.
+ *
+ * Null without the dimensions, as the widths aren't known: the carousel
+ * keeps MEDIA_GAP between all of them then.
+ */
+const carouselGaps = computed(() => {
+  const height = sharedMediaHeight.value
+  if (!height) return null
+
+  const widths = props.tweet.media.map(item =>
+    Math.min(MEDIA_MAX_WIDTH, (height * item.width) / item.height)
+  )
+
+  return widths.slice(1).map((width, index) => {
+    const px = Math.min(MEDIA_GAP, Math.floor(Math.max(width, widths[index]) / 64))
+    return px ? `${px}px` : 'var(--hairline)'
+  })
 })
 
 /**
@@ -273,8 +305,17 @@ function openMedia(item) {
         <span class="absolute bottom-0 right-0 size-20 max-h-1/2 border-b border-r border-oil/30 dark:border-zinc-700" aria-hidden="true" />
       </template>
 
-      <header class="flex items-center justify-between gap-x-3">
-        <div v-if="showsAuthor" class="flex items-center gap-x-1.5 min-w-0">
+      <!-- Wrapped, the author fills the first line and the date and actions
+           share the second, still at either end. -->
+      <header
+        class="flex items-center justify-between gap-x-3"
+        :class="authorOnOwnLine && 'flex-wrap gap-y-1 xl:flex-nowrap'"
+      >
+        <div
+          v-if="showsAuthor"
+          class="flex items-center gap-x-1.5 min-w-0"
+          :class="authorOnOwnLine && 'basis-full xl:basis-auto'"
+        >
           <UAvatar
             v-if="variant !== 'bookmark'"
             v-shimmer
@@ -290,17 +331,20 @@ function openMedia(item) {
           <p class="text-sm truncate">
             <span class="font-semibold text-default" dir="auto">{{ tweet.author.name }}</span>
             <span class="text-muted" dir="ltr">
-              @{{ tweet.author.handle }} ·
-              <RouterLink :to="pagePath" class="hover:underline">{{ posted }}</RouterLink>
+              @{{ tweet.author.handle }}
+              <span :class="authorOnOwnLine && 'hidden xl:inline'">
+                · <RouterLink :to="pagePath" class="hover:underline">{{ posted }}</RouterLink>
+              </span>
             </span>
           </p>
         </div>
 
         <!-- Like X's timestamp, the date opens the tweet's page. -->
         <RouterLink
-          v-else
+          v-if="!showsAuthor || authorOnOwnLine"
           :to="pagePath"
           class="text-xs text-muted hover:underline"
+          :class="showsAuthor && 'xl:hidden'"
         >
           {{ posted }}
         </RouterLink>
@@ -401,6 +445,7 @@ function openMedia(item) {
           v-if="mediaLayout === 'carousel'"
           v-slot="{ item }"
           :items="tweet.media"
+          :gaps="carouselGaps"
         >
           <BaseTweetMedia
             :item="item"

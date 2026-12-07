@@ -19,6 +19,7 @@ import { parseDate } from '@internationalized/date'
 import { fetchMedia, fetchProfile, fetchReplies, fetchTweet, fetchTweets, searchTweets } from '@/api/twitter'
 import { vShimmer } from '@/directives/shimmer'
 import { useBusy } from '@/composables/useBusy'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { useNow } from '@/composables/useNow'
 import { useGeneralStore } from '@/stores/general'
@@ -777,8 +778,12 @@ const searchFieldUi = computed(() => ({
 
 // The row the two fields sit in, as wide as the profile column. Their
 // calendars open under it, each on its field's side: From's from the row's
-// start, To's back from its end, so neither reaches over the tweets.
+// start, To's back from its end, so neither reaches over the tweets. Below
+// 1280px the column is too narrow for the two side by side, so To sits under
+// From, and both calendars open under the pair from its start, where the two
+// fields line up.
 const datesRow = ref(null)
+const datesSideBySide = useMediaQuery('(min-width: 80rem)')
 
 const dateFields = [
   { label: 'From', model: from, open: ref(false), align: 'start' },
@@ -857,24 +862,29 @@ const tabsUi = {
       <div
         v-if="status === 'loading'"
         role="status"
-        class="w-[375px] shrink-0 sticky top-[calc(var(--ui-header-height)+1.25rem)]"
+        class="w-70 xl:w-[375px] shrink-0 sticky top-[calc(var(--ui-header-height)+1.25rem)]"
       >
         <ShimmerProfile />
         <span class="sr-only">Loading @{{ username }}</span>
       </div>
 
       <!-- Stays where it starts, just under the header, while the page
-           scrolls the tweets past it. -->
-      <div v-else class="w-[375px] shrink-0 space-y-3 sticky top-[calc(var(--ui-header-height)+1.25rem)]">
+           scrolls the tweets past it. 375px wide from 1280px, as the desktop
+           design draws it. Below that 280px, a little under the tablet
+           design's 300 so the tweets get the room. -->
+      <div v-else class="w-70 xl:w-[375px] shrink-0 space-y-3 sticky top-[calc(var(--ui-header-height)+1.25rem)]">
         <header>
           <!-- Keyed by the picture, as the avatar is: given another one, the
                browser would keep showing the last profile's until the new
-               one came, beside the new name, rather than the shimmer. -->
+               one came, beside the new name, rather than the shimmer.
+               Three times as wide as it's tall, the shape X shows banners
+               in and the size they're asked for (1500x500), so none of it
+               is cut off. -->
           <img
             v-if="profile?.banner && !bannerFailed"
             :key="profile.banner"
             v-shimmer
-            class="h-[150px] w-full object-cover"
+            class="aspect-3/1 w-full object-cover"
             :src="profile.banner"
             :alt="`@${profile.handle} profile banner`"
             @error="bannerFailed = true"
@@ -884,7 +894,7 @@ const tabsUi = {
                same size, so the header keeps its shape. -->
           <div
             v-else
-            class="h-[150px] flex items-center justify-center"
+            class="aspect-3/1 flex items-center justify-center"
           >
             <BaseLogo muted class="w-24 h-auto" aria-hidden="true" />
           </div>
@@ -1025,14 +1035,20 @@ const tabsUi = {
 
           <!-- The dates every tab is kept to. Each is typed into the field,
                day first, or picked from the calendar its icon opens, over
-               the form's drawn line. -->
-          <div ref="datesRow" class="flex items-start gap-x-4">
+               the form's drawn line. Side by side from 1280px. Below that,
+               To sits under From: each field's box gives way (`contents`),
+               so the two labels share the grid's first column and the
+               fields line up in its second. -->
+          <div
+            ref="datesRow"
+            class="grid grid-cols-[auto_auto] justify-start items-center gap-x-2 gap-y-3 xl:flex xl:items-start xl:gap-x-4"
+          >
             <div
               v-for="field in dateFields"
               :key="field.label"
-              class="flex items-center gap-x-2 text-sm font-medium text-muted"
+              class="contents xl:flex items-center gap-x-2 text-sm font-medium text-muted"
             >
-              {{ field.label }}
+              <span>{{ field.label }}</span>
 
               <!-- As wide as the field and its icon: `w-0 min-w-full` keeps
                    the drawn line, 720px by itself, from stretching it. -->
@@ -1050,11 +1066,12 @@ const tabsUi = {
                   />
 
                   <!-- The calendar opens under the row, on its own field's
-                       side of it, rather than hanging off the icon. -->
+                       side of it, rather than hanging off the icon. Under
+                       the stacked pair, both open from its start. -->
                   <UPopover
                     v-model:open="field.open.value"
                     :reference="datesRow ?? undefined"
-                    :content="{ align: field.align, sideOffset: 8 }"
+                    :content="{ align: datesSideBySide ? field.align : 'start', sideOffset: 8 }"
                     :ui="calendarPopoverUi"
                   >
                     <UButton
@@ -1160,11 +1177,12 @@ const tabsUi = {
             </ULink>
           </div>
 
-          <!-- Three across, as in the design, the pin first, and the cards on
-               their way last. -->
+          <!-- The cards keep about the size the designs draw them, 190px, as
+               many across as fit: three on desktop, two beside the profile
+               on a tablet. The pin first, and the cards on their way last. -->
           <div
             v-if="view === 'grid' && (pin || feed.length || shimmerCards)"
-            class="grid grid-cols-3 gap-x-3 gap-y-4 items-start"
+            class="grid grid-cols-[repeat(auto-fill,minmax(11.25rem,1fr))] gap-x-3 gap-y-4 items-start"
           >
             <BaseTweetCard
               v-if="pin"
