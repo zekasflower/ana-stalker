@@ -43,19 +43,21 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
 </script>
 
 <template>
-  <UContainer class="flex-1 flex flex-col pt-5">
-    <!-- Each row on a profile's two columns: the banner where its header is,
-         the rest where its tweets are. -->
+  <UContainer class="flex-1 flex flex-col pt-1 md:pt-5">
+    <!-- From tablets up, each row sits on a profile's two columns: the banner
+         where its header is, the rest where its tweets are. On a phone the
+         row reaches the screen's edges, its banner a strip above the rest. -->
     <ul v-if="shown.length" class="flex flex-col pb-16">
       <li
         v-for="(target, index) in shown"
         :key="target.handle"
-        class="relative flex gap-x-6"
+        class="relative flex flex-col -mx-4 sm:-mx-6 md:mx-0 md:flex-row md:gap-x-6"
       >
-        <!-- The middle of the banner, as tall as the row: a long bio makes
-             it taller. As wide as the profile's column from 1280px, and
-             240px below that, as the tablet design draws it. -->
-        <div class="relative w-60 xl:w-[375px] min-h-20 shrink-0 overflow-hidden">
+        <!-- The middle of the banner. On a phone a 64px strip, a little
+             taller than the design's 56. From tablets up as tall as the row,
+             so a long bio makes it taller: as wide as the profile's column
+             from 1280px, and 240px below that, as the tablet design draws it. -->
+        <div class="relative h-16 md:h-auto md:min-h-20 md:w-60 xl:w-[375px] shrink-0 overflow-hidden">
           <img
             v-if="target.banner && !brokenBanners.has(target.handle)"
             v-shimmer
@@ -73,7 +75,7 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
           </div>
         </div>
 
-        <div class="grow min-w-0 flex items-start gap-x-2 p-2">
+        <div class="grow min-w-0 flex items-start gap-x-2 px-4 pt-2.5 pb-3.5 sm:px-6 md:p-2">
           <UAvatar
             v-shimmer
             :src="target.avatar ?? undefined"
@@ -85,7 +87,7 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
           </UAvatar>
 
           <div class="grow min-w-0 flex flex-col gap-y-0.5">
-            <div class="flex items-start justify-between gap-x-3">
+            <div class="flex items-center md:items-start justify-between gap-x-3">
               <div class="min-w-0 flex flex-col">
                 <!-- The link reaches over the whole row, so a click anywhere
                      on it opens the profile. The button sits above it.
@@ -111,11 +113,12 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
             </div>
 
             <!-- As on the profile. Its links sit above the row's, so each
-                 still goes where it says. -->
+                 still goes where it says. A phone's rows leave it out, as the
+                 mobile design draws them. -->
             <BaseLinkedText
               v-if="target.bioParts.length"
               :parts="target.bioParts"
-              class="text-sm [&_a]:relative"
+              class="max-md:hidden text-sm [&_a]:relative"
             />
           </div>
         </div>
