@@ -7,6 +7,8 @@ let playing = null
 <script setup>
 import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 
+import { vShimmer } from '@/directives/shimmer'
+
 const props = defineProps({
   /** One entry of a tweet's `media`: a photo, a video or an animated GIF. */
   item: { type: Object, required: true },
@@ -139,6 +141,7 @@ function onVideoKey(event) {
 
   <img
     v-else
+    v-shimmer
     class="object-cover cursor-zoom-in!"
     loading="lazy"
     :src="item.src"

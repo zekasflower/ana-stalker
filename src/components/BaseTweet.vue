@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 
 import { useNow } from '@/composables/useNow'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
+import { vShimmer } from '@/directives/shimmer'
 import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { isRtl } from '@/utils/direction'
 import { compactNumber, tweetDate } from '@/utils/format'
@@ -256,6 +257,7 @@ function openMedia(item) {
       <header class="flex items-center justify-between gap-x-3">
         <div v-if="showsAuthor" class="flex items-center gap-x-1.5 min-w-0">
           <UAvatar
+            v-shimmer
             :src="tweet.author.avatar ?? undefined"
             :alt="tweet.author.name"
             :ui="{ root: 'size-7 shrink-0' }"

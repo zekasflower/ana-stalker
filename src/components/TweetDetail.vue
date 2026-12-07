@@ -179,22 +179,28 @@ function goBack() {
           :variant="variantFor(reply)"
         />
 
+        <!-- The replies on their way. -->
         <div
-          v-if="!conversation"
+          v-if="!conversation && !conversationFailed"
+          role="status"
+          class="relative flex flex-col gap-y-4"
+        >
+          <ShimmerTweet :lines="['100%', '58%']" />
+          <ShimmerTweet :lines="['84%']" />
+          <span class="sr-only">Loading replies</span>
+        </div>
+
+        <div
+          v-if="conversationFailed"
           role="status"
           class="relative flex justify-center"
         >
-          <p v-if="conversationFailed" class="text-sm text-muted">
+          <p class="text-sm text-muted">
             Couldn’t load the replies.
             <ULink class="text-primary underline" @click="loadConversation">
               Try again
             </ULink>
           </p>
-
-          <template v-else>
-            <BaseLogo drawing class="w-16 h-auto" aria-hidden="true" />
-            <span class="sr-only">Loading replies</span>
-          </template>
         </div>
 
         <div v-if="hasMoreReplies" class="flex justify-center">
@@ -214,8 +220,13 @@ function goBack() {
       </template>
     </template>
 
-    <!-- The tweet is on its way, or didn't come: laid out like a profile
-         that is loading or wouldn't load. -->
+    <!-- The tweet is on its way, or what it answers is. -->
+    <div v-else-if="!missing && !failed" role="status" class="relative">
+      <ShimmerTweet />
+      <span class="sr-only">Loading the tweet</span>
+    </div>
+
+    <!-- It didn't come: laid out like a profile that wouldn't load. -->
     <div
       v-else
       role="status"
@@ -226,16 +237,11 @@ function goBack() {
         <p class="text-sm text-muted">It may have been deleted, or its account made private.</p>
       </template>
 
-      <template v-else-if="failed">
+      <template v-else>
         <p>Couldn’t load this tweet</p>
         <ULink class="text-sm text-primary underline" @click="loadTweet">
           Try again
         </ULink>
-      </template>
-
-      <template v-else>
-        <BaseLogo drawing class="w-16 h-auto" aria-hidden="true" />
-        <span class="sr-only">Loading the tweet</span>
       </template>
     </div>
   </div>

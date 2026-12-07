@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 
 import { useNow } from '@/composables/useNow'
 import { useOpenOnClick } from '@/composables/useOpenOnClick'
+import { vShimmer } from '@/directives/shimmer'
 import { tweetDate } from '@/utils/format'
 
 const props = defineProps({
@@ -111,7 +112,8 @@ const openOnClick = useOpenOnClick(pagePath)
          tweet's thumbnails (BaseMediaGrid). -->
     <div v-if="still" class="relative cursor-zoom-in!" @click.stop="emit('open-media')">
       <img
-        class="w-full aspect-[1080/653] object-cover"
+        v-shimmer
+        class="w-full aspect-5/3 object-cover"
         loading="lazy"
         :src="still.src"
         :alt="still.alt || `${still.video ? 'Video' : 'Media'} from @${tweet.author.handle}`"

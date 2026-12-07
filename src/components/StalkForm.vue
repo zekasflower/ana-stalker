@@ -5,6 +5,7 @@ import * as v from 'valibot'
 
 import { fetchProfile } from '@/api/twitter'
 import { accountSchema } from '@/utils/handle'
+import { useBusy } from '@/composables/useBusy'
 import { useStalkGuard } from '@/composables/useStalkGuard'
 import { useGeneralStore } from '@/stores/general'
 
@@ -18,6 +19,7 @@ const route = useRoute()
 const router = useRouter()
 const store = useGeneralStore()
 const { honeypot, looksAutomated, throttle, record } = useStalkGuard()
+const busy = useBusy()
 
 const schema = v.object({ account: accountSchema })
 
@@ -59,7 +61,7 @@ function failureMessage(code, handle) {
 }
 
 function goToTarget(username) {
-  router.push({ name: 'target', params: { username } })
+  return router.push({ name: 'target', params: { username } })
 }
 
 /** The schema turned the input down. An empty field isn't a lookup, so it
@@ -96,26 +98,30 @@ async function onSubmit(event) {
     return
   }
 
+  // The screen blurs under the drawing logo until the profile's page is up,
+  // or the reason it isn't shows under the field.
   loading.value = true
   record()
+  const done = busy.start(`Looking up @${handle}`)
 
   try {
     const profile = await fetchProfile(handle)
     store.setProfile(profile)
     store.rememberQuery(typed, profile.handle)
-    goToTarget(profile.handle)
+    await goToTarget(profile.handle)
   } catch (error) {
     if (isMini.value) {
       // The profile page shows "isn't on X" or "Couldn't load" from this,
       // without asking the API a second time.
       store.setFailure(handle, error?.code)
       store.rememberQuery(typed, handle)
-      goToTarget(handle)
+      await goToTarget(handle)
     } else {
       message.value = failureMessage(error?.code, handle)
     }
   } finally {
     loading.value = false
+    done()
   }
 }
 </script>
@@ -193,7 +199,6 @@ async function onSubmit(event) {
     <UButton
       type="submit"
       :size="isMini ? 'md' : 'xl'"
-      :loading="loading"
       :disabled="loading"
       :ui="{
         base: isMini ? 'px-6' : 'px-14 py-3'

@@ -1,6 +1,8 @@
 <script setup>
 import { computed } from 'vue'
 
+import { vShimmer } from '@/directives/shimmer'
+
 const props = defineProps({
   media: { type: Array, required: true },
   alt: { type: String, default: '' },
@@ -41,6 +43,7 @@ const tiles = computed(() => {
       @click.stop="emit('open', index)"
     >
       <img
+        v-shimmer
         class="size-full object-cover"
         loading="lazy"
         :src="tile.src"

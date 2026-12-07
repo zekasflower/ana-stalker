@@ -1,5 +1,5 @@
 <script setup>
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { fetchConversation } from '@/api/twitter'
 import { useGeneralStore } from '@/stores/general'
@@ -32,19 +32,38 @@ const isWhole = computed(() => (
  * arrives, or if it fails, the parts the timeline sent stand in.
  */
 const conversation = computed(() => store.repliesFor(last.value.id))
+const restFailed = ref(false)
 
 async function loadRest() {
   const tweet = last.value
   if (isWhole.value || store.repliesFor(tweet.id)) return
 
+  restFailed.value = false
+
   try {
     store.setReplies(tweet.id, await once(`conversation:${tweet.id}`, () => fetchConversation(tweet)))
   } catch {
     // The parts already shown are enough; the thread's page has the rest.
+    if (tweet.id === last.value.id) restFailed.value = true
   }
 }
 
 watch(() => last.value.id, loadRest, { immediate: true })
+
+/**
+ * Where the rest goes while it is on its way, which the shimmer keeps for
+ * it: before the first part, when that carries on from an earlier tweet, or
+ * else where the parts stop answering one another. Nowhere (-1) once it is
+ * in, or when it won't come.
+ */
+const gap = computed(() => {
+  if (isWhole.value || conversation.value || restFailed.value) return -1
+  if (props.parts[0].continuesThread) return 0
+
+  return props.parts.findIndex((part, index) => (
+    index > 0 && part.inReplyTo !== String(props.parts[index - 1].id)
+  ))
+})
 
 /**
  * The whole thread: the author's own run of tweets ending at the latest
@@ -84,6 +103,9 @@ const readsRtl = computed(() => {
     class="flex flex-col gap-y-4 border-oil/30 dark:border-zinc-700"
     :class="readsRtl ? 'border-r pr-3' : 'border-l pl-3'"
   >
-    <BaseTweet v-for="part in shown" :key="part.id" :tweet="part" variant="own" />
+    <template v-for="(part, index) in shown" :key="part.id">
+      <ShimmerTweet v-if="index === gap" :lines="['100%', '76%']" :rtl="readsRtl" />
+      <BaseTweet :tweet="part" variant="own" />
+    </template>
   </div>
 </template>

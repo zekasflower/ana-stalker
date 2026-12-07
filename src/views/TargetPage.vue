@@ -17,6 +17,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { parseDate } from '@internationalized/date'
 
 import { fetchMedia, fetchProfile, fetchReplies, fetchTweet, fetchTweets, searchTweets } from '@/api/twitter'
+import { vShimmer } from '@/directives/shimmer'
+import { useBusy } from '@/composables/useBusy'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { useNow } from '@/composables/useNow'
 import { useGeneralStore } from '@/stores/general'
@@ -38,23 +40,31 @@ const failure = computed(() => store.failureFor(username.value))
 /**
  * What the page shows, worked out from what the store holds for this handle:
  *
- *   loading    the profile or its first page of tweets is still on its way
- *   ready      both are here. A protected account's tweets can't be read,
- *              so for one of those the profile is enough, and so it is on
- *              a tweet's page, whose feed waits for the way back to it.
+ *   loading    the profile is still on its way: the shimmer stands in its
+ *              place, and in the feed's
+ *   ready      it is here. Its first tweets may still be on their way, but
+ *              they have the feed's own shimmer, so the profile doesn't
+ *              wait for them.
  *   not-found  there is no such account
- *   failed     the lookup went wrong some other way
+ *   failed     the lookup went wrong some other way, the profile's or its
+ *              first tweets'
  *
  * Being derived, it can't be set by a lookup still running for a profile
  * that has since been left.
  */
 const status = computed(() => {
   if (failure.value) return failure.value === 'not-found' ? 'not-found' : 'failed'
-  if (!profile.value) return 'loading'
-  if (!tweetId.value && !profile.value.isProtected && !store.tweetsFor(username.value)) return 'loading'
 
-  return 'ready'
+  return profile.value ? 'ready' : 'loading'
 })
+
+// What this handle still needs, with nothing failed: the profile, or the
+// first page of its tweets. A protected account's tweets can't be read, and
+// a tweet's page has no feed: that waits for the way back to it.
+const missing = computed(() => !failure.value && (
+  !profile.value
+  || (!tweetId.value && !profile.value.isProtected && !store.tweetsFor(username.value))
+))
 
 // The tab reads the way X's does, "Name (@handle) / X" on a profile and
 // 'Name on X: "text" / X' on a tweet, with this site's name at the end. Until
@@ -311,8 +321,11 @@ const feedGroups = computed(() => {
 
 // The pinned tweet heads the Tweets tab, in either layout. As on X, the
 // other tabs have none, and neither do tweets kept to some words or dates:
-// it is among them if it belongs there.
-const pin = computed(() => (tab.value === 'tweets' && !limits.value ? pinned.value : null))
+// it is among them if it belongs there. It comes in with the tweets under
+// it, rather than standing alone over their shimmer.
+const pin = computed(() => (
+  tab.value === 'tweets' && !limits.value && store.tweetsFor(username.value) ? pinned.value : null
+))
 
 /**
  * In the grid, a card's still opens the media of every card in it, in the
@@ -333,7 +346,7 @@ function openGridMedia(tweet) {
 const feedNote = computed(() => {
   if (profile.value?.isProtected) return 'These tweets are protected'
 
-  // Until the feed's first page is in, the loader stands there instead.
+  // Until the feed's first page is in, the shimmer stands there instead.
   const nothing = FEEDS[tab.value].list(feedKey.value)?.length === 0
 
   if (limits.value) {
@@ -357,6 +370,7 @@ const feedNote = computed(() => {
   if (tab.value === 'media') return nothing ? 'No media yet' : ''
   if (tab.value === 'replies') return nothing ? 'No replies yet' : ''
 
+  if (!store.tweetsFor(username.value)) return ''
   if (!tweets.value.length && !pinned.value) return 'No tweets yet'
 
   return ''
@@ -426,9 +440,10 @@ async function loadPinned(handle, account) {
 }
 
 // Whenever this handle is missing something and nothing has failed, go and
-// get it: on arrival, on moving to another profile, and after "Try again".
-watch([username, status], ([handle, now]) => {
-  if (now === 'loading') load(handle)
+// get it: on arrival, on moving to another profile, on coming back from a
+// tweet's page to a feed not fetched yet, and after "Try again".
+watch([username, missing], ([handle, isMissing]) => {
+  if (isMissing) load(handle)
 }, { immediate: true })
 
 function tryAgain() {
@@ -525,6 +540,8 @@ const noMedia = computed(() => (
   Boolean(profile.value?.isProtected) || store.mediaFor(feedKey.value)?.length === 0
 ))
 
+const busy = useBusy()
+
 async function seeAllMedia() {
   const key = feedKey.value
 
@@ -533,7 +550,14 @@ async function seeAllMedia() {
   loadMoreFailed.media = false
 
   if (!store.mediaFor(key)) {
-    await loadMore('media')
+    // The screen blurs under the drawing logo until the viewer opens.
+    const done = busy.start('Loading media')
+
+    try {
+      await loadMore('media')
+    } finally {
+      done()
+    }
 
     if (key !== feedKey.value) return
 
@@ -578,6 +602,21 @@ const couldntLoad = computed(() => ({
   media: 'Couldn’t load media',
 }[tab.value]))
 
+// The open feed's first page is still to come: the timeline's with the
+// profile, or any other's as soon as the end of the feed is in reach,
+// which with nothing in it yet is at once.
+const firstPageLoading = computed(() => (
+  !profile.value?.isProtected && !FEEDS[tab.value].list(feedKey.value) && !firstPageFailed.value
+))
+
+// The grid's cards on their way: two rows for a first page, one for each
+// page after it.
+const shimmerCards = computed(() => {
+  if (firstPageLoading.value) return 6
+
+  return loadingMore[tab.value] ? 3 : 0
+})
+
 // For screen readers: a feed's first page isn't "more" of anything.
 const loadingLabel = computed(() => {
   if (FEEDS[tab.value].list(feedKey.value)) return 'Loading more tweets'
@@ -597,6 +636,11 @@ async function recheckEnd() {
   endWatcher.unobserve(sentinel.value)
   endWatcher.observe(sentinel.value)
 }
+
+// The timeline's first page arrives with the profile's lookup, not by
+// paging, and takes the place of the shimmer, which kept the end in reach
+// all along: the observer saw no change to report.
+watch(() => FEEDS[tab.value].list(feedKey.value), () => recheckEnd())
 
 // The feed column only exists while the page is ready, and is built anew
 // each time it comes back, so the observer watches whichever sentinel is on
@@ -739,20 +783,10 @@ const tabsUi = {
 
 <template>
   <UContainer class="flex-1 flex flex-col pt-5">
-    <!-- The profile and its first tweets are on their way. -->
-    <div
-      v-if="status === 'loading'"
-      role="status"
-      class="flex-1 flex items-center justify-center"
-    >
-      <BaseLogo drawing class="w-16 h-auto" aria-hidden="true" />
-      <span class="sr-only">Loading @{{ username }}</span>
-    </div>
-
     <!-- No profile to show, so the feed column stands alone, centred, with
          the form to look up someone else. -->
     <div
-      v-else-if="status === 'not-found' || status === 'failed'"
+      v-if="status === 'not-found' || status === 'failed'"
       class="w-full max-w-150 mx-auto flex flex-col gap-y-6"
     >
       <StalkForm variant="mini" />
@@ -776,12 +810,27 @@ const tabsUi = {
     </div>
 
     <div v-else class="flex items-start gap-x-6 w-full">
+      <!-- The profile on its way: its shape, in the shimmer. -->
+      <div
+        v-if="status === 'loading'"
+        role="status"
+        class="w-[375px] shrink-0 sticky top-[calc(var(--ui-header-height)+1.25rem)]"
+      >
+        <ShimmerProfile />
+        <span class="sr-only">Loading @{{ username }}</span>
+      </div>
+
       <!-- Stays where it starts, just under the header, while the page
            scrolls the tweets past it. -->
-      <div class="w-[375px] shrink-0 space-y-3 sticky top-[calc(var(--ui-header-height)+1.25rem)]">
+      <div v-else class="w-[375px] shrink-0 space-y-3 sticky top-[calc(var(--ui-header-height)+1.25rem)]">
         <header>
+          <!-- Keyed by the picture, as the avatar is: given another one, the
+               browser would keep showing the last profile's until the new
+               one came, beside the new name, rather than the shimmer. -->
           <img
             v-if="profile?.banner && !bannerFailed"
+            :key="profile.banner"
+            v-shimmer
             class="h-[150px] w-full object-cover"
             :src="profile.banner"
             :alt="`@${profile.handle} profile banner`"
@@ -799,6 +848,8 @@ const tabsUi = {
 
           <div class="flex items-center justify-between -mt-6 px-4">
             <UAvatar
+              :key="profile?.avatar ?? ''"
+              v-shimmer
               :src="profile?.avatar ?? undefined"
               :alt="profile?.name ?? username"
               :ui="{
@@ -897,7 +948,6 @@ const tabsUi = {
             color="neutral"
             size="md"
             class="self-start p-0"
-            :loading="mediaOpening"
             :disabled="mediaOpening || noMedia"
             @click="seeAllMedia"
           >
@@ -1017,12 +1067,17 @@ const tabsUi = {
         />
 
         <!-- A tweet's page. Keyed, so moving to another tweet starts afresh. -->
-        <TweetDetail
-          v-if="tweetId"
-          :key="tweetId"
-          :tweet-id="tweetId"
-          :handle="profile.handle"
-        />
+        <template v-if="tweetId">
+          <TweetDetail
+            v-if="profile"
+            :key="tweetId"
+            :tweet-id="tweetId"
+            :handle="profile.handle"
+          />
+
+          <!-- It waits for the profile beside it. -->
+          <ShimmerTweet v-else />
+        </template>
 
         <template v-else>
           <!-- Keyed like the rest, so its bookmark and copied states don't carry
@@ -1049,9 +1104,10 @@ const tabsUi = {
             </ULink>
           </div>
 
-          <!-- Three across, as in the design, the pin first. -->
+          <!-- Three across, as in the design, the pin first, and the cards on
+               their way last. -->
           <div
-            v-if="view === 'grid' && (pin || feed.length)"
+            v-if="view === 'grid' && (pin || feed.length || shimmerCards)"
             class="grid grid-cols-3 gap-x-3 gap-y-4 items-start"
           >
             <BaseTweetCard
@@ -1069,6 +1125,8 @@ const tabsUi = {
               :variant="item.retweeted ? 'repost' : 'own'"
               @open-media="openGridMedia(item.retweeted ?? item)"
             />
+
+            <ShimmerCard v-for="n in shimmerCards" :key="`shimmer-${n}`" />
           </div>
 
           <template v-else-if="view === 'list'">
@@ -1093,21 +1151,26 @@ const tabsUi = {
                 />
               </template>
             </template>
+
+            <!-- The tweets on their way: a screenful for a first page, the
+                 next one for each page after it. -->
+            <ShimmerFeed v-if="firstPageLoading || loadingMore[tab]" :more="!firstPageLoading" />
           </template>
 
         <!-- Watched by the observer above: in reach means fetch the next page.
-             `relative` keeps the sr-only label inside the column. Without it
-             the label is positioned against the page, lands thousands of
-             pixels down, and makes the whole page scroll while loading. -->
+             What is on its way shows above it, in the shimmer; here it is
+             only said, for screen readers. `relative` keeps the sr-only label
+             inside the column. Without it the label is positioned against
+             the page, lands thousands of pixels down, and makes the whole
+             page scroll while loading. -->
         <div
           ref="sentinel"
           role="status"
           class="relative flex justify-center"
         >
-          <template v-if="loadingMore[tab]">
-            <BaseLogo drawing class="w-16 h-auto" aria-hidden="true" />
-            <span class="sr-only">{{ loadingLabel }}</span>
-          </template>
+          <span v-if="firstPageLoading || loadingMore[tab]" class="sr-only">
+            {{ loadingLabel }}
+          </span>
 
           <p v-else-if="loadMoreFailed[tab] && !firstPageFailed" class="text-sm text-muted">
             Couldn’t load more tweets.

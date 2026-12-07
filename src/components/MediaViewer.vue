@@ -3,9 +3,12 @@ import { computed, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import Panzoom from '@panzoom/panzoom'
 
+import { useBusy } from '@/composables/useBusy'
 import { useMediaViewer } from '@/composables/useMediaViewer'
+import { vShimmer } from '@/directives/shimmer'
 
 const { open, items, index, more } = useMediaViewer()
+const busy = useBusy()
 
 const current = computed(() => items.value[index.value] ?? null)
 const hasMany = computed(() => items.value.length > 1)
@@ -310,6 +313,7 @@ watch([open, strip, items, index, loadingMore, moreLeft], askForMore, { flush: '
  * photo, or the richest video, which can be more than the one played. The
  * file is fetched first, since a link can't make the browser save a file from
  * another site; if that's refused, it opens in a new tab to save from there.
+ * Meanwhile the viewer blurs under the drawing logo, and stays open.
  */
 const downloading = ref(false)
 
@@ -317,6 +321,7 @@ async function download() {
   const item = current.value
   const url = item.video ? (item.video.best ?? item.video.src) : fullSrc(item)
   downloading.value = true
+  const done = busy.start('Downloading')
 
   try {
     const response = await fetch(url)
@@ -335,6 +340,7 @@ async function download() {
     window.open(url, '_blank', 'noopener')
   } finally {
     downloading.value = false
+    done()
   }
 }
 
@@ -366,6 +372,7 @@ const ARROW = [
     fullscreen
     :title="title"
     :close="false"
+    :dismissible="!downloading"
     :content="{ onOpenAutoFocus: focusViewer }"
     :ui="{
       overlay: 'z-60',
@@ -390,7 +397,7 @@ const ARROW = [
                 :aria-current="i === index || undefined"
                 @click="index = i"
               >
-                <img class="size-full object-cover" :src="item.src" alt="" loading="lazy" />
+                <img v-shimmer class="size-full object-cover" :src="item.src" alt="" loading="lazy" />
 
                 <!-- A video's still, marked as on the grid's cards. -->
                 <UIcon
@@ -403,15 +410,15 @@ const ARROW = [
             </li>
 
             <!-- While more is to come, a thumbnail's worth of space is kept
-                 after the last one, so the loader has somewhere to stand
-                 that the strip can already scroll to. -->
+                 after the last one, so the next one's shimmer has somewhere
+                 to stand that the strip can already scroll to. -->
             <li
               v-if="moreLeft"
               role="status"
-              class="relative shrink-0 h-8 w-[39px] flex items-center justify-center"
+              class="relative shrink-0 h-8 w-[39px]"
             >
               <template v-if="loadingMore">
-                <BaseLogo drawing class="w-full h-auto" aria-hidden="true" />
+                <span class="shimmer block size-full" aria-hidden="true" />
                 <span class="sr-only">Loading more media</span>
               </template>
             </li>
@@ -423,7 +430,7 @@ const ARROW = [
               variant="link"
               icon="lucide:download"
               aria-label="Download"
-              :loading="downloading"
+              :disabled="downloading"
               :ui="{ base: 'text-default' }"
               @click="download"
             />

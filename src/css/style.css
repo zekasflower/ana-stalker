@@ -58,3 +58,55 @@ html, body {
 .dark body {
   background-color: #161C21;
 }
+
+/*
+ * Shimmer: what stands in for something on its way, a profile, a tweet, a
+ * picture. Blocks in a tint of the lines' colour, squared like the rest of
+ * the page (avatars stay round), with a lighter band passing over them left
+ * to right, as the brush passes over the logo, then a beat of rest. Readers
+ * who prefer reduced motion get the logo's slow fade instead (BaseLogo).
+ *
+ * `.shimmer` is for the blocks drawn in something's place (the Shimmer*
+ * components). `[data-shimmer]` is put on a picture, or what holds one,
+ * until it arrives (v-shimmer). Left outside any layer, so it wins over a
+ * utility's background.
+ */
+.light {
+  --shimmer: color-mix(in oklab, var(--color-oil) 22%, transparent);
+  --shimmer-glint: rgb(255 255 255 / 0.28);
+}
+
+.dark {
+  /* zinc-700, the lines' own colour */
+  --shimmer: rgb(63 63 70 / 0.55);
+  --shimmer-glint: rgb(210 218 226 / 0.08);
+}
+
+.shimmer,
+[data-shimmer] {
+  background-color: var(--shimmer);
+  background-image: linear-gradient(90deg, transparent 35%, var(--shimmer-glint) 50%, transparent 65%);
+  background-size: 300% 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 2s infinite;
+}
+
+/* The band crosses in the first 70%, then rests. It starts and ends off the
+   block, so the jump back to the start is never seen. */
+@keyframes shimmer {
+  0%        { background-position: 100% 0; animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  70%, 100% { background-position: 0% 0; }
+}
+
+@keyframes shimmer-fade {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.5; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer,
+  [data-shimmer] {
+    background-image: none;
+    animation: shimmer-fade 2s ease-in-out infinite;
+  }
+}

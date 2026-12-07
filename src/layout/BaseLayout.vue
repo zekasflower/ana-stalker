@@ -41,5 +41,8 @@ const route = useRoute()
 
     <!-- Opened by whichever tweet's media is clicked (useMediaViewer). -->
     <MediaViewer />
+
+    <!-- Over everything while a click waits on a lookup (useBusy). -->
+    <BusyOverlay />
   </UApp>
 </template>
