@@ -19,21 +19,26 @@ const showsBookmarks = computed(() => bookmarks.list.length > 0 || route.name ==
 <template>
   <UApp>
     <!-- The links sit in the middle at every width, so there's nothing for
-         the mobile menu toggle to open. The header stays at the top while
-         the page scrolls, in the page's own colour, so tweets pass under it
-         rather than showing through. -->
+         the mobile menu toggle to open. Both sides take an equal share of the
+         row whatever is in them, so the links stay at the exact centre of the
+         screen and the logo, when there is one, doesn't push them over. The
+         header stays at the top while the page scrolls, in the page's own
+         colour, so tweets pass under it rather than showing through. -->
     <UHeader
       :toggle="false"
       :ui="{
         root: 'bg-secondary border-b-0 backdrop-blur-none',
-        center: 'flex'
+        left: 'flex-1',
+        center: 'flex',
+        right: 'flex-1'
       }"
     >
-      <!-- The homepage shows the logo large in the page, so not here too. -->
+      <!-- The homepage shows the logo large in the page, and the 404 page
+           its eyes, so not here too. -->
       <template #left>
         <div>
-          <ULink v-if="route.path !== '/'" to="/" aria-label="Ana Stalker">
-            <BaseLogo class="w-20 h-auto" />
+          <ULink v-if="route.path !== '/' && route.name !== 'not-found'" to="/" aria-label="Ana Stalker">
+            <BaseLogo class="w-16 md:w-20 h-auto" />
           </ULink>
         </div>
       </template>

@@ -6,6 +6,10 @@
 @theme static {
   --font-sans: 'Crimson Pro', serif;
 
+  /* Desktop designs are drawn at 1280px (xl). The homepage's full desktop
+     sizes start at 1440px, so 2xl sits there rather than at 1536px. */
+  --breakpoint-2xl: 90rem;
+
   --color-squash-blossom: #FAC364;
   --color-black-pearl: #161C21;
   --color-elusive-blue: #D2DAE2;
@@ -22,7 +26,13 @@
 
 :root {
   --ui-container: 1048px;
-  --ui-header-height: 4.5rem;
+
+  /* 56px on phones, 72px from tablets up, as the designs draw the header. */
+  --ui-header-height: 3.5rem;
+
+  @variant md {
+    --ui-header-height: 4.5rem;
+  }
 }
 
 .dark {

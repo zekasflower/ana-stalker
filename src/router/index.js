@@ -3,15 +3,35 @@ import * as v from 'valibot'
 
 import { accountSchema } from '@/utils/handle'
 
+// A part of an address as it reads, or as it came when it doesn't decode.
+function decoded(part) {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part
+  }
+}
+
+// The 404 page, with the address left as it was typed. (The router encodes
+// the parts again, so they go in decoded.)
+function notFound(to) {
+  return {
+    name: 'not-found',
+    params: { pathMatch: to.path.slice(1).split('/').map(decoded) },
+    query: to.query,
+    hash: to.hash,
+  }
+}
+
 /**
  * A typed or pasted address skips the form, so the form's check runs here
- * too: anything that can't be a handle goes home instead of spending a
- * lookup, and "@name" settles on the bare handle.
+ * too: anything that can't be a handle gets the 404 page instead of
+ * spending a lookup, and "@name" settles on the bare handle.
  */
 function checkHandle(to) {
   const result = v.safeParse(accountSchema, to.params.username)
 
-  if (!result.success) return '/'
+  if (!result.success) return notFound(to)
 
   if (result.output !== to.params.username) {
     return { name: to.name, params: { ...to.params, username: result.output }, replace: true }
@@ -36,7 +56,8 @@ const routes = [
   },
 
   // A tweet and its replies, beside the profile it was opened from.
-  // Anything but a number for the id goes home with the other bad addresses.
+  // Anything but a number for the id gets the 404 page, with the other
+  // addresses the app doesn't know.
   {
     path: '/target/:username/tweet/:tweetId(\\d+)',
     name: 'tweet',
@@ -58,10 +79,12 @@ const routes = [
     component: () => import('@/views/BookmarksPage.vue'),
   },
 
+  // Any other address.
   {
     path: '/:pathMatch(.*)*',
-    redirect: '/',
-  }
+    name: 'not-found',
+    component: () => import('@/views/NotFoundPage.vue'),
+  },
 ]
 
 const router = createRouter({
