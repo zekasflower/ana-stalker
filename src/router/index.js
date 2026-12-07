@@ -44,6 +44,13 @@ const routes = [
     beforeEnter: checkHandle,
   },
 
+  // The accounts saved with the Target button.
+  {
+    path: '/targets',
+    name: 'targets',
+    component: () => import('@/views/TargetsPage.vue'),
+  },
+
   {
     path: '/:pathMatch(.*)*',
     redirect: '/',

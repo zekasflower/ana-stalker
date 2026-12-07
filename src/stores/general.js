@@ -1,5 +1,7 @@
 import { defineStore, acceptHMRUpdate } from 'pinia';
 
+import { useTargetsStore } from './targets'
+
 /**
  * Adds a page to a handle's feed in `feeds` (handle -> { tweets, nextCursor }),
  * starting the feed if this is its first page.
@@ -171,6 +173,10 @@ export const useGeneralStore = defineStore('general', {
 
       this.profiles[key] = profile
       delete this.failures[key]
+
+      // A target's row on the Targets page shows the account as it was last
+      // seen, so seeing it now brings the row up to date.
+      useTargetsStore().refresh(profile)
     },
 
     setFailure(handle, code) {

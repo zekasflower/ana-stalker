@@ -22,11 +22,13 @@ import { useBusy } from '@/composables/useBusy'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { useNow } from '@/composables/useNow'
 import { useGeneralStore } from '@/stores/general'
+import { useTargetsStore } from '@/stores/targets'
 import { compactNumber, monthAndYear } from '@/utils/format'
 
 const route = useRoute()
 const router = useRouter()
 const store = useGeneralStore()
+const targets = useTargetsStore()
 
 const username = computed(() => String(route.params.username ?? ''))
 // Set on a tweet's page: the profile stays beside it, and the tweet and its
@@ -665,14 +667,21 @@ watch([sentinel, view], ([target, layout]) => {
 
 onBeforeUnmount(() => endWatcher?.disconnect())
 
-const isTarget = ref(false)
+// Saved in the browser, so the button says the same on every visit and the
+// account has a row on the Targets page.
+const isTarget = computed(() => targets.has(username.value))
+
+function toggleTarget() {
+  if (isTarget.value) targets.remove(profile.value.handle)
+  else targets.add(profile.value)
+}
+
 const bannerFailed = ref(false)
 
 // Looking someone else up from here reuses this component, so anything that
-// belonged to the last profile is cleared: the button would otherwise still
-// say "Targeting". (The router puts the page back at the top.)
+// belonged to the last profile is cleared. (The router puts the page back at
+// the top.)
 watch(username, () => {
-  isTarget.value = false
   bannerFailed.value = false
   loadMoreFailed.tweets = false
   loadMoreFailed.replies = false
@@ -860,16 +869,7 @@ const tabsUi = {
               <BaseLogo muted class="w-14 h-auto" aria-hidden="true" />
             </UAvatar>
 
-            <UButton
-              :variant="isTarget ? 'outline' : 'solid'"
-              size="md"
-              :ui="{
-                base: 'px-4 ring-oil dark:ring-zinc-500'
-              }"
-              @click="isTarget = !isTarget"
-            >
-              {{ isTarget ? 'Targeting' : 'Target' }}
-            </UButton>
+            <TargetButton :targeting="isTarget" @click="toggleTarget" />
           </div>
         </header>
 
