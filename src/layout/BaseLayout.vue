@@ -14,6 +14,11 @@ const bookmarks = useBookmarksStore()
 // let go of stays on the page until it's left.
 const showsTargets = computed(() => targets.list.length > 0 || route.name === 'targets')
 const showsBookmarks = computed(() => bookmarks.list.length > 0 || route.name === 'bookmarks')
+
+// On a phone, a profile's tabs take the top of the screen once it has
+// scrolled away (TargetPage), so there the header leaves with the profile.
+// A tweet's page has no tabs on a phone, so its header stays.
+const leavesOnPhones = computed(() => route.name === 'target')
 </script>
 
 <template>
@@ -23,11 +28,12 @@ const showsBookmarks = computed(() => bookmarks.list.length > 0 || route.name ==
          row whatever is in them, so the links stay at the exact centre of the
          screen and the logo, when there is one, doesn't push them over. The
          header stays at the top while the page scrolls, in the page's own
-         colour, so tweets pass under it rather than showing through. -->
+         colour, so tweets pass under it rather than showing through. (Not
+         on a profile on a phone: see leavesOnPhones.) -->
     <UHeader
       :toggle="false"
       :ui="{
-        root: 'bg-secondary border-b-0 backdrop-blur-none',
+        root: ['bg-secondary border-b-0 backdrop-blur-none', leavesOnPhones && 'max-md:static'],
         left: 'flex-1',
         center: 'flex',
         right: 'flex-1'

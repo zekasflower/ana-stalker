@@ -367,8 +367,11 @@ function toggleBookmark() {
 
 // Black like the tweet's carousel arrows, except on the dark page, which is
 // that same black: there they're grey, as in the design, or they'd vanish.
+// Each is level with the middle of the photo's space, which the bars above
+// and below put a little off the screen's own: lower from tablets up, higher
+// on a phone, where the top bar is shorter.
 const ARROW = [
-  'absolute top-[calc(50%+4px)] -translate-y-1/2 text-elusive-blue',
+  'absolute top-[calc(50%-8px)] md:top-[calc(50%+4px)] -translate-y-1/2 text-elusive-blue',
   'bg-black-pearl hover:bg-black-pearl/85 active:bg-black-pearl/85',
   'dark:bg-zinc-700 dark:hover:bg-zinc-600 dark:active:bg-zinc-600',
 ]
@@ -376,7 +379,10 @@ const ARROW = [
 
 <!-- A tweet's photos and videos full screen, in the page's colour: the
      others as thumbnails across the top with the actions beside them,
-     arrows either side, and the zoom below. -->
+     arrows either side, and the zoom below. On a phone, as the mobile design
+     draws it, the photo runs from edge to edge with the arrows over it, and
+     the thumbnails start from the left of the bar, scrolling sideways when
+     there are more than fit. -->
 <template>
   <UModal
     v-model:open="open"
@@ -392,11 +398,18 @@ const ARROW = [
   >
     <template #content>
       <div v-if="current" class="relative flex flex-col h-full">
-        <header class="relative flex items-center justify-end h-16 px-6 shrink-0">
+        <header class="relative flex items-center justify-end gap-x-3 h-14 px-4 shrink-0 md:h-16 md:px-6">
+          <!-- Placed in its own right at every width (`relative` on a
+               phone), so each thumbnail's offset is from the strip's start,
+               which is what the strip scrolls by. -->
           <ol
             v-if="hasMany"
             ref="strip"
-            class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center gap-x-1 max-w-[calc(100%-19rem)] overflow-x-auto [scrollbar-width:none]"
+            class="
+              relative mr-auto min-w-0 flex items-center gap-x-1 overflow-x-auto [scrollbar-width:none]
+              md:absolute md:left-1/2 md:top-1/2 md:-translate-x-1/2 md:-translate-y-1/2
+              md:mr-0 md:max-w-[calc(100%-19rem)]
+            "
             @scroll.passive="askForMore"
           >
             <li v-for="(item, i) in items" :key="item.key" class="shrink-0">
@@ -435,7 +448,7 @@ const ARROW = [
             </li>
           </ol>
 
-          <div class="flex items-center gap-x-1.5">
+          <div class="flex items-center gap-x-1.5 shrink-0">
             <UButton
               color="neutral"
               variant="link"
@@ -470,7 +483,7 @@ const ARROW = [
           </div>
         </header>
 
-        <div ref="area" class="relative flex-1 min-h-0 mx-19 mt-6 flex">
+        <div ref="area" class="relative flex-1 min-h-0 mt-2 flex md:mx-19 md:mt-6">
           <video
             v-if="current.video"
             :key="`video:${current.key}`"
@@ -525,7 +538,7 @@ const ARROW = [
             icon="lucide:chevron-left"
             color="neutral"
             aria-label="Previous media"
-            :class="[ARROW, 'left-6']"
+            :class="[ARROW, 'left-2 md:left-6']"
             @click="step(-1)"
           />
 
@@ -533,7 +546,7 @@ const ARROW = [
             icon="lucide:chevron-right"
             color="neutral"
             aria-label="Next media"
-            :class="[ARROW, 'right-6']"
+            :class="[ARROW, 'right-2 md:right-6']"
             @click="step(1)"
           />
         </template>

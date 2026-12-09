@@ -131,7 +131,7 @@ async function onSubmit(event) {
     :schema="schema"
     :state="state"
     class="flex items-center"
-    :class="isMini ? 'gap-x-6' : 'flex-col gap-y-10 md:gap-y-9 2xl:gap-y-10'"
+    :class="isMini ? 'gap-x-3 md:gap-x-6' : 'flex-col gap-y-10 md:gap-y-9 2xl:gap-y-10'"
     @submit="onSubmit"
     @error="onInvalid"
   >
@@ -164,7 +164,7 @@ async function onSubmit(event) {
           :ui="{
             root: 'w-full',
             base: `
-              ${ isMini ? 'md:text-sm ps-6 pe-6' : 'text-2xl md:text-[27px]/8 2xl:text-3xl text-center' }
+              ${ isMini ? 'text-sm ps-6 pe-6' : 'text-2xl md:text-[27px]/8 2xl:text-3xl text-center' }
               text-primary placeholder:text-oil rounded-none ring-0
             `,
             leading: 'ps-0',

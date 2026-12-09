@@ -25,7 +25,9 @@ const props = defineProps({
    *          engagement row.
    * bookmark — on the Bookmarks page, where anyone's tweets sit together:
    *          author shown, with the engagement row, and their picture
-   *          larger, out to the left of the column.
+   *          larger, out to the left of the column. A phone has no room
+   *          beside the tweet, so there the picture stays in the author's
+   *          line, as in a repost.
    *
    * None is boxed: the design's frame read as noise, and a line over a
    * repost opened a block that never closed. So reposts and the pin say what
@@ -70,11 +72,32 @@ const posted = computed(() => tweetDate(props.tweet.date, now.value))
 
 const showsStats = computed(() => props.variant !== 'quoted')
 
-// Someone else's tweet in the feed column, a repost or one on a tweet's page.
-// Below 1280px that column is narrower, so the author takes a line of their
-// own and the date moves down beside the actions, as the tablet design draws
-// it. The Bookmarks page's column stays 600 wide, so its row stays whole.
-const authorOnOwnLine = computed(() => props.variant === 'repost' || props.variant === 'byline')
+// Where there's no room for the whole row, the author takes a line of their
+// own and the date moves down beside the actions, as the tablet and mobile
+// designs draw it. Someone else's tweet in the feed column, a repost or one
+// on a tweet's page, does below 1280px, where that column is narrower. The
+// Bookmarks page's column stays 600 wide down to tablets, so its row comes
+// apart only on a phone.
+const SPLIT = {
+  xl: {
+    header: 'flex-wrap gap-y-1 xl:flex-nowrap',
+    author: 'basis-full xl:basis-auto',
+    dateInLine: 'hidden xl:inline',
+    dateBelow: 'xl:hidden',
+  },
+  md: {
+    header: 'flex-wrap gap-y-1 md:flex-nowrap',
+    author: 'basis-full md:basis-auto',
+    dateInLine: 'hidden md:inline',
+    dateBelow: 'md:hidden',
+  },
+}
+
+const split = computed(() => {
+  if (props.variant === 'repost' || props.variant === 'byline') return SPLIT.xl
+  if (props.variant === 'bookmark') return SPLIT.md
+  return null
+})
 
 const stats = computed(() => [
   { key: 'replies', icon: 'lucide:reply', value: props.tweet.stats.replies },
@@ -273,17 +296,6 @@ function openMedia(item) {
     data-tweet
     v-on="openOnClick"
   >
-    <!-- As in the design's Bookmarks page: the author's picture beside the
-         tweet, its top level with the author line, so the tweets themselves
-         line up down the column whoever wrote them. -->
-    <UAvatar
-      v-if="variant === 'bookmark'"
-      v-shimmer
-      :src="tweet.author.avatar ?? undefined"
-      :alt="tweet.author.name"
-      :ui="{ root: 'absolute top-0 -left-[46px] size-9' }"
-    />
-
     <!-- What it is, on a small row of its own above the tweet: muted for a
          repost, in the text colour for the pin, which stands out on purpose. -->
     <p
@@ -309,19 +321,28 @@ function openMedia(item) {
            share the second, still at either end. -->
       <header
         class="flex items-center justify-between gap-x-3"
-        :class="authorOnOwnLine && 'flex-wrap gap-y-1 xl:flex-nowrap'"
+        :class="split?.header"
       >
         <div
           v-if="showsAuthor"
           class="flex items-center gap-x-1.5 min-w-0"
-          :class="authorOnOwnLine && 'basis-full xl:basis-auto'"
+          :class="split?.author"
         >
+          <!-- On the Bookmarks page, from tablets up, the picture is larger
+               and out beside the tweet (the section is what it's placed
+               against), its top level with the author line, as the design
+               draws it: the tweets themselves line up down the column
+               whoever wrote them. -->
           <UAvatar
-            v-if="variant !== 'bookmark'"
             v-shimmer
             :src="tweet.author.avatar ?? undefined"
             :alt="tweet.author.name"
-            :ui="{ root: 'size-7 shrink-0' }"
+            :ui="{
+              root: [
+                'size-7 shrink-0',
+                variant === 'bookmark' && 'md:absolute md:top-0 md:-left-[46px] md:size-9'
+              ]
+            }"
           />
 
           <!-- Each keeps its text direction to itself (`dir` isolates it).
@@ -332,7 +353,7 @@ function openMedia(item) {
             <span class="font-semibold text-default" dir="auto">{{ tweet.author.name }}</span>
             <span class="text-muted" dir="ltr">
               @{{ tweet.author.handle }}
-              <span :class="authorOnOwnLine && 'hidden xl:inline'">
+              <span :class="split?.dateInLine">
                 · <RouterLink :to="pagePath" class="hover:underline">{{ posted }}</RouterLink>
               </span>
             </span>
@@ -341,10 +362,10 @@ function openMedia(item) {
 
         <!-- Like X's timestamp, the date opens the tweet's page. -->
         <RouterLink
-          v-if="!showsAuthor || authorOnOwnLine"
+          v-if="!showsAuthor || split"
           :to="pagePath"
           class="text-xs text-muted hover:underline"
-          :class="showsAuthor && 'xl:hidden'"
+          :class="split?.dateBelow"
         >
           {{ posted }}
         </RouterLink>

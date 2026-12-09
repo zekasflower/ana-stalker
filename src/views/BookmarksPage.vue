@@ -19,9 +19,10 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
 </script>
 
 <template>
-  <UContainer class="flex-1 flex flex-col pt-5">
-    <!-- One column down the middle, each tweet's picture out to its left
-         (BaseTweet). -->
+  <UContainer class="flex-1 flex flex-col pt-2 md:pt-5">
+    <!-- One column down the middle, each tweet's picture out to its left. On
+         a phone the column is the screen, and the picture sits in the
+         author's line (BaseTweet). -->
     <div
       v-if="shown.length"
       class="w-full max-w-150 mx-auto flex flex-col gap-y-4 pb-16"

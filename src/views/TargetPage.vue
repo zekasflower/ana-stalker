@@ -33,7 +33,8 @@ const targets = useTargetsStore()
 
 const username = computed(() => String(route.params.username ?? ''))
 // Set on a tweet's page: the profile stays beside it, and the tweet and its
-// replies stand where the feed would (TweetDetail).
+// replies stand where the feed would (TweetDetail). On a phone the profile
+// and its tabs step aside, so they get the whole screen.
 const tweetId = computed(() => (route.params.tweetId ? String(route.params.tweetId) : null))
 const profile = computed(() => store.profileFor(username.value))
 const tweets = computed(() => store.tweetsFor(username.value) ?? [])
@@ -96,6 +97,12 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
 
 // Tweets, Replies or Media. Every profile opens on its tweets, as on X.
 const tab = ref('tweets')
+
+// From tablets up the profile stands beside the tweets. On a phone it is
+// above them, with the search field in a bar at the bottom of the screen,
+// and once it has scrolled away its tabs stay at the top. Most of that is
+// CSS; this is for what CSS can't change.
+const tabletUp = useMediaQuery('(min-width: 48rem)')
 
 /*
  * The dates under the tabs keep every tab to a stretch of days, either end
@@ -732,11 +739,60 @@ watch([words, dates], () => {
   loadMoreFailed.media = false
 })
 
+/*
+ * On a phone the tabs' line stays at the top of the screen once the profile
+ * has scrolled away. List and Grid have a line of their own under it, as
+ * beside the profile, which scrolls away with the rest. Once it has gone
+ * under the tabs, a second pair joins them at the end of their line, so the
+ * layout can still be changed from anywhere in the feed.
+ */
+const tabsBar = useTemplateRef('tabsBar')
+const viewLine = useTemplateRef('viewLine')
+const tweetsBox = useTemplateRef('tweetsBox')
+const viewJoinsTabs = ref(false)
+let viewWatcher = null
+
+// Set up again on the way to and from a tweet's page, where a phone hides
+// the tabs: hidden, they have no height to go under.
+watch([() => viewLine.value?.$el, tabsBar, tabletUp, tweetId], ([line, bar, wide]) => {
+  viewWatcher?.disconnect()
+  viewWatcher = null
+  viewJoinsTabs.value = false
+
+  if (!line || !bar || wide) return
+
+  // Gone means out past the top, under the tabs: not still to come, below.
+  const under = bar.offsetHeight
+  if (!under) return
+
+  viewWatcher = new IntersectionObserver(
+    ([entry]) => {
+      viewJoinsTabs.value = !entry.isIntersecting && entry.boundingClientRect.top < under
+    },
+    { rootMargin: `-${under}px 0px 0px 0px` }
+  )
+  viewWatcher.observe(line)
+}, { flush: 'post' })
+
+onBeforeUnmount(() => viewWatcher?.disconnect())
+
+// Where a feed starts. Beside the profile, that's the top of the page. On a
+// phone the feed is under the profile, so it's where the first tweet stands
+// just under the tabs, or where the page is if it's above that: the profile
+// isn't scrolled back into view, nor away.
+function feedTop() {
+  if (tabletUp.value || !tweetsBox.value || !tabsBar.value) return 0
+
+  const start = tweetsBox.value.getBoundingClientRect().top + window.scrollY - tabsBar.value.offsetHeight
+
+  return Math.min(window.scrollY, start)
+}
+
 // Another tab, layout, search or stretch of dates starts from its top, and
 // may leave the end of the feed in reach at once: that is how a feed's first
 // page is asked for, other than the timeline's own.
 watch([tab, view, words, dates], () => {
-  window.scrollTo({ top: 0 })
+  window.scrollTo({ top: feedTop() })
   recheckEnd()
 })
 
@@ -744,6 +800,29 @@ watch([tab, view, words, dates], () => {
 // goes back to the feed, opened that way.
 function leaveTweet() {
   if (tweetId.value) router.push({ name: 'target', params: { username: profile.value.handle } })
+}
+
+/*
+ * On a phone, a tap on the tab you're already on goes back to the top of the
+ * page, as the current tab does in X's app: the tabs stay at the top of the
+ * screen however far down the feed is. A tab is picked on the press itself,
+ * before the click comes, so by then the one tapped is always the current
+ * one. Whether it already was is noted as the press starts.
+ */
+let pressedCurrentTab = null
+
+function notePressedTab(event) {
+  const pressed = event.target.closest?.('[role=tab]')
+  pressedCurrentTab = pressed?.getAttribute('aria-selected') === 'true' ? pressed : null
+}
+
+function backToTop(event) {
+  const pressed = pressedCurrentTab
+  pressedCurrentTab = null
+
+  if (tabletUp.value || !pressed || event.target.closest?.('[role=tab]') !== pressed) return
+
+  window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 const contentTabs = [
@@ -768,9 +847,10 @@ const viewTabs = [
 // for Arabic is the left.
 const searchFieldUi = computed(() => ({
   root: 'w-full',
-  // At md and up, as the Stalk field sets its own size.
+  // At md and up, as the Stalk field sets its own size. On a phone its line
+  // is a little taller, as the bar's design draws the field.
   base: [
-    'px-0 py-1.5 rounded-none ring-0 md:text-sm font-medium text-default placeholder:text-muted',
+    'px-0 py-1.5 rounded-none ring-0 max-md:leading-5 md:text-sm font-medium text-default placeholder:text-muted',
     search.value && 'pe-0 pr-6',
   ],
   trailing: 'pe-0',
@@ -782,6 +862,9 @@ const searchFieldUi = computed(() => ({
 // 1280px the column is too narrow for the two side by side, so To sits under
 // From, and both calendars open under the pair from its start, where the two
 // fields line up.
+//
+// On a phone the row is as wide as the screen's column, so the two are side
+// by side again, with their calendars as from 1280px.
 const datesRow = ref(null)
 const datesSideBySide = useMediaQuery('(min-width: 80rem)')
 
@@ -789,6 +872,7 @@ const dateFields = [
   { label: 'From', model: from, open: ref(false), align: 'start' },
   { label: 'To', model: to, open: ref(false), align: 'end' },
 ]
+
 
 // Nuxt UI's date field, dressed as the form's field: no box, the dates in
 // the text colour, the parts not filled in yet muted, and the part being
@@ -821,16 +905,17 @@ const calendarUi = {
 const calendarButton = { variant: 'link' }
 
 // The selected tab and its underline take the text colour, not the accent.
-// Unselected ones are muted, which is the component's default.
+// Unselected ones are muted, which is the component's default. A little
+// further apart on a phone, as its design draws them.
 const tabsUi = {
-  list: 'border-0 gap-x-3 p-0',
+  list: 'border-0 gap-x-4 md:gap-x-3 p-0',
   trigger: 'data-[state=active]:text-default p-0',
   indicator: 'bg-(--ui-text)',
 }
 </script>
 
 <template>
-  <UContainer class="flex-1 flex flex-col pt-5">
+  <UContainer class="flex-1 flex flex-col pt-1 md:pt-5">
     <!-- No profile to show, so the feed column stands alone, centred, with
          the form to look up someone else. -->
     <div
@@ -857,12 +942,20 @@ const tabsUi = {
       </div>
     </div>
 
-    <div v-else class="flex items-start gap-x-6 w-full">
+    <!-- From tablets up, two columns: the profile, which stays put, and the
+         tweets, which the page scrolls. On a phone they are one column, and
+         neither column has a box of its own (`contents`), so their parts can
+         be put in the phone's order: the form, the profile, its tabs, the
+         tweets. On a tweet's page a phone leaves the profile and its tabs
+         out, as the mobile design draws it: the form, then the tweet and
+         its replies. -->
+    <div v-else class="flex flex-col md:flex-row md:items-start md:gap-x-6 w-full">
       <!-- The profile on its way: its shape, in the shimmer. -->
       <div
         v-if="status === 'loading'"
         role="status"
-        class="w-70 xl:w-[375px] shrink-0 sticky top-[calc(var(--ui-header-height)+1.25rem)]"
+        class="max-md:order-2 md:w-70 xl:w-[375px] md:shrink-0 md:sticky md:top-[calc(var(--ui-header-height)+1.25rem)]"
+        :class="tweetId && 'max-md:hidden'"
       >
         <ShimmerProfile />
         <span class="sr-only">Loading @{{ username }}</span>
@@ -872,59 +965,82 @@ const tabsUi = {
            scrolls the tweets past it. 375px wide from 1280px, as the desktop
            design draws it. Below that 280px, a little under the tablet
            design's 300 so the tweets get the room. -->
-      <div v-else class="w-70 xl:w-[375px] shrink-0 space-y-3 sticky top-[calc(var(--ui-header-height)+1.25rem)]">
-        <header>
-          <!-- Keyed by the picture, as the avatar is: given another one, the
-               browser would keep showing the last profile's until the new
-               one came, beside the new name, rather than the shimmer.
-               Three times as wide as it's tall, the shape X shows banners
-               in and the size they're asked for (1500x500), so none of it
-               is cut off. -->
-          <img
-            v-if="profile?.banner && !bannerFailed"
-            :key="profile.banner"
-            v-shimmer
-            class="aspect-3/1 w-full object-cover"
-            :src="profile.banner"
-            :alt="`@${profile.handle} profile banner`"
-            @error="bannerFailed = true"
-          />
+      <div v-else class="max-md:contents md:w-70 xl:w-[375px] md:shrink-0 md:space-y-3 md:sticky md:top-[calc(var(--ui-header-height)+1.25rem)]">
+        <div class="max-md:order-2 space-y-1.5" :class="tweetId && 'max-md:hidden'">
+          <header>
+            <!-- On a phone the banner reaches the screen's edges. -->
+            <div class="-mx-4 sm:-mx-6 md:mx-0">
+              <!-- Keyed by the picture, as the avatar is: given another one,
+                   the browser would keep showing the last profile's until the
+                   new one came, beside the new name, rather than the shimmer.
+                   Three times as wide as it's tall, the shape X shows banners
+                   in and the size they're asked for (1500x500), so none of it
+                   is cut off. -->
+              <img
+                v-if="profile?.banner && !bannerFailed"
+                :key="profile.banner"
+                v-shimmer
+                class="aspect-3/1 w-full object-cover"
+                :src="profile.banner"
+                :alt="`@${profile.handle} profile banner`"
+                @error="bannerFailed = true"
+              />
 
-          <!-- No banner, or one that won't load: our logo in a space the
-               same size, so the header keeps its shape. -->
-          <div
-            v-else
-            class="aspect-3/1 flex items-center justify-center"
-          >
-            <BaseLogo muted class="w-24 h-auto" aria-hidden="true" />
-          </div>
+              <!-- No banner, or one that won't load: our logo in a space the
+                   same size, so the header keeps its shape. -->
+              <div
+                v-else
+                class="aspect-3/1 flex items-center justify-center"
+              >
+                <BaseLogo muted class="w-24 h-auto" aria-hidden="true" />
+              </div>
+            </div>
 
-          <div class="flex items-center justify-between -mt-6 px-4">
-            <UAvatar
-              :key="profile?.avatar ?? ''"
-              v-shimmer
-              :src="profile?.avatar ?? undefined"
-              :alt="profile?.name ?? username"
-              :ui="{
-                root: 'size-28 p-1.5 bg-transparent inset-ring-8 inset-ring-secondary',
-              }"
+            <!-- The picture reaches up over the banner, with Target across
+                 from it. From tablets up the name goes under the two. On a
+                 phone the picture is smaller and the name stands between
+                 them. -->
+            <div
+              class="
+                grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 pt-2
+                md:grid-cols-[1fr_auto] md:items-center md:gap-x-0 md:pt-0 md:-mt-6
+              "
             >
-              <!-- Shown when there is no picture, or it won't load. -->
-              <BaseLogo muted class="w-14 h-auto" aria-hidden="true" />
-            </UAvatar>
+              <UAvatar
+                :key="profile?.avatar ?? ''"
+                v-shimmer
+                :src="profile?.avatar ?? undefined"
+                :alt="profile?.name ?? username"
+                :ui="{
+                  root: `
+                    size-16 p-[3.5px] -mt-7 bg-transparent inset-ring-8 inset-ring-secondary
+                    md:size-28 md:p-1.5 md:mt-0 md:ms-4
+                  `,
+                }"
+              >
+                <!-- Shown when there is no picture, or it won't load. -->
+                <BaseLogo muted class="w-8 md:w-14 h-auto" aria-hidden="true" />
+              </UAvatar>
 
-            <TargetButton :targeting="isTarget" @click="toggleTarget" />
-          </div>
-        </header>
+              <div class="min-w-0 md:col-span-2 md:row-start-2 md:mt-3">
+                <h1 class="text-2xl font-bold wrap-anywhere">{{ profile?.name || username }}</h1>
+                <!-- The account's own spelling, not however the address had it. -->
+                <p class="text-sm md:text-base text-muted">@{{ profile.handle }}</p>
+              </div>
 
-        <div class="space-y-1.5">
-          <div>
-            <h1 class="text-2xl font-bold">{{ profile?.name || username }}</h1>
-            <!-- The account's own spelling, not however the address had it. -->
-            <p class="text-muted">@{{ profile.handle }}</p>
-          </div>
+              <TargetButton
+                class="mt-2.5 md:mt-0 md:me-4 md:col-start-2 md:row-start-1"
+                :targeting="isTarget"
+                @click="toggleTarget"
+              />
+            </div>
+          </header>
 
-          <BaseLinkedText v-if="profile.bioParts.length" :parts="profile.bioParts" />
+          <BaseLinkedText
+            v-if="profile.bioParts.length"
+            :parts="profile.bioParts"
+            class="text-sm md:text-base"
+          />
 
           <div
             v-if="profile?.location || profile?.website"
@@ -965,23 +1081,60 @@ const tabsUi = {
           </div>
         </div>
 
-        <div class="mt-4 flex flex-col gap-y-3">
+        <!-- The tabs, and what the tweets are kept to, one under the other:
+             at the end of the profile column from tablets up, and under the
+             profile on a phone. There the block has no box of its own
+             (`contents`), so the tabs' line can stay at the top of the
+             screen while the rest scrolls away with the profile, and the
+             search field leaves for a bar at the bottom of the screen. -->
+        <div
+          class="md:mt-4 md:flex md:flex-col md:gap-y-3"
+          :class="tweetId ? 'max-md:hidden' : 'max-md:contents'"
+        >
+          <!-- On a phone, in the page's own colour from edge to edge, so
+               the tweets pass beneath it. List and Grid join the tabs once
+               their own line has gone under them (viewJoinsTabs). -->
+          <div
+            ref="tabsBar"
+            class="
+              max-md:order-3 sticky top-0 z-10 flex items-center justify-between
+              bg-secondary -mx-4 px-4 py-3 sm:-mx-6 sm:px-6
+              md:static md:z-auto md:block md:bg-transparent md:mx-0 md:p-0
+            "
+          >
+            <UTabs
+              v-model="tab"
+              variant="link"
+              color="neutral"
+              :content="false"
+              :items="contentTabs"
+              :ui="tabsUi"
+              @update:model-value="leaveTweet"
+              @pointerdown.capture="notePressedTab"
+              @click="backToTop"
+            />
+
+            <UTabs
+              v-if="viewJoinsTabs"
+              v-model="view"
+              variant="link"
+              color="neutral"
+              :content="false"
+              :items="viewTabs"
+              :ui="tabsUi"
+              @update:model-value="leaveTweet"
+            />
+          </div>
+
           <UTabs
-            v-model="tab"
-            variant="link"
-            color="neutral"
-            :content="false"
-            :items="contentTabs"
-            :ui="tabsUi"
-            @update:model-value="leaveTweet"
-          />
-          <UTabs
+            ref="viewLine"
             v-model="view"
             variant="link"
             color="neutral"
             :content="false"
             :items="viewTabs"
             :ui="tabsUi"
+            class="max-md:order-3 max-md:mb-3"
             @update:model-value="leaveTweet"
           />
 
@@ -991,7 +1144,7 @@ const tabsUi = {
             variant="link"
             color="neutral"
             size="md"
-            class="self-start p-0"
+            class="max-md:order-3 max-md:mb-3 self-start p-0"
             :disabled="mediaOpening || noMedia"
             @click="seeAllMedia"
           >
@@ -1000,8 +1153,16 @@ const tabsUi = {
 
           <!-- The words every tab is kept to, in the form's own kind of
                field: plain text over its drawn line, with its name inside it
-               until something is typed, as the Stalk field has. -->
-          <div class="flex flex-col">
+               until something is typed, as the Stalk field has. On a phone
+               it is always in reach, in a bar of the page's colour along the
+               bottom of the screen. -->
+          <div
+            class="
+              flex flex-col
+              fixed inset-x-0 bottom-0 z-10 bg-secondary px-4 pt-2 pb-6 sm:px-6
+              md:static md:z-auto md:bg-transparent md:p-0
+            "
+          >
             <UInput
               ref="searchField"
               v-model="search"
@@ -1038,15 +1199,21 @@ const tabsUi = {
                the form's drawn line. Side by side from 1280px. Below that,
                To sits under From: each field's box gives way (`contents`),
                so the two labels share the grid's first column and the
-               fields line up in its second. -->
+               fields line up in its second. A phone's column has the room
+               for them side by side again. (On the narrowest, To goes
+               under From.) -->
           <div
             ref="datesRow"
-            class="grid grid-cols-[auto_auto] justify-start items-center gap-x-2 gap-y-3 xl:flex xl:items-start xl:gap-x-4"
+            class="
+              max-md:order-3 max-md:mb-3 flex flex-wrap items-start gap-x-4 gap-y-3
+              md:grid md:grid-cols-[auto_auto] md:justify-start md:items-center md:gap-x-2
+              xl:flex xl:flex-nowrap xl:items-start xl:gap-x-4
+            "
           >
             <div
               v-for="field in dateFields"
               :key="field.label"
-              class="contents xl:flex items-center gap-x-2 text-sm font-medium text-muted"
+              class="flex items-center gap-x-2 text-sm font-medium text-muted md:contents xl:flex"
             >
               <span>{{ field.label }}</span>
 
@@ -1071,7 +1238,7 @@ const tabsUi = {
                   <UPopover
                     v-model:open="field.open.value"
                     :reference="datesRow ?? undefined"
-                    :content="{ align: datesSideBySide ? field.align : 'start', sideOffset: 8 }"
+                    :content="{ align: tabletUp && !datesSideBySide ? 'start' : field.align, sideOffset: 8 }"
                     :ui="calendarPopoverUi"
                   >
                     <UButton
@@ -1089,9 +1256,10 @@ const tabsUi = {
                         color="neutral"
                         size="sm"
                         locale="en-GB"
-                        :year-controls="false"
                         :min-value="firstDate"
                         :max-value="lastDate"
+                        :prev-year="calendarButton"
+                        :next-year="calendarButton"
                         :prev-month="calendarButton"
                         :next-month="calendarButton"
                         :view-control="calendarButton"
@@ -1113,7 +1281,7 @@ const tabsUi = {
             variant="link"
             color="neutral"
             size="md"
-            class="self-start p-0"
+            class="max-md:order-3 max-md:mb-3 self-start p-0"
             @click="clearDates"
           >
             Clear dates
@@ -1122,138 +1290,156 @@ const tabsUi = {
       </div>
       <!-- min-w-0 lets a wide row of media scroll inside its tweet instead of
            stretching the column. -->
-      <div class="grow min-w-0 flex flex-col gap-y-6 pb-16">
+      <div class="max-md:contents md:grow md:min-w-0 md:flex md:flex-col md:gap-y-6 md:pb-16">
         <!-- Stays just under the header while the tweets scroll, in the
              page's own colour so they pass beneath it. The padding fills the
              gap up to the header and leaves a little air below; the negative
-             margins keep the form where it sat without them. -->
+             margins keep the form where it sat without them. On a phone it
+             is the first thing under the header, and leaves with it. -->
         <StalkForm
           variant="mini"
-          class="sticky top-(--ui-header-height) z-10 bg-secondary -mt-5 pt-5 pb-3 -mb-3"
+          class="
+            max-md:order-1 pb-3 bg-secondary
+            md:sticky md:top-(--ui-header-height) md:z-10 md:-mt-5 md:pt-5 md:-mb-3
+          "
         />
 
-        <!-- A tweet's page. Keyed, so moving to another tweet starts afresh. -->
-        <template v-if="tweetId">
-          <TweetDetail
-            v-if="profile"
-            :key="tweetId"
-            :tweet-id="tweetId"
-            :handle="profile.handle"
-          />
+        <!-- On a phone the tweets start just under the tabs and what
+             follows them, a little closer together, and end clear of the
+             search bar. They fill the screen under the tabs' line (43px
+             tall) even when there are few or none yet, so that line can
+             stay at the top while another tab, search or stretch of dates
+             is on its way. A tweet's page has neither the tabs nor the bar,
+             so it only keeps the design's gap under the form. -->
+        <div
+          ref="tweetsBox"
+          class="max-md:order-4 flex flex-col gap-y-4 md:gap-y-6 md:p-0 md:min-h-0"
+          :class="tweetId ? 'pt-1.5 pb-16' : 'pt-1 pb-24 min-h-[calc(100dvh-43px)]'"
+        >
+          <!-- A tweet's page. Keyed, so moving to another tweet starts afresh. -->
+          <template v-if="tweetId">
+            <TweetDetail
+              v-if="profile"
+              :key="tweetId"
+              :tweet-id="tweetId"
+              :handle="profile.handle"
+            />
 
-          <!-- It waits for the profile beside it. -->
-          <ShimmerTweet v-else />
-        </template>
+            <!-- It waits for the profile beside it. -->
+            <ShimmerTweet v-else />
+          </template>
 
-        <template v-else>
-          <!-- Keyed like the rest, so its copied state doesn't carry over to
-               the next profile's pin. -->
-          <BaseTweet
-            v-if="pin && view === 'list'"
-            :key="pin.id"
-            :tweet="pin"
-            variant="pinned"
-          />
-
-          <!-- After words or dates that found nothing, the way back to
-               everything follows in the same sentence, as Try again does
-               under the tweets. -->
-          <p v-if="feedNote" class="pt-12 text-center text-sm text-muted">
-            {{ feedNote }}<template v-if="noteClears">.
-              <ULink class="text-primary underline" @click="showEverything">
-                {{ noteClears }}
-              </ULink>
-            </template>
-          </p>
-
-          <div
-            v-else-if="firstPageFailed"
-            role="status"
-            class="pt-12 flex flex-col items-center gap-y-1 text-center"
-          >
-            <p>{{ couldntLoad }}</p>
-            <ULink class="text-sm text-primary underline" @click="tryMoreAgain">
-              Try again
-            </ULink>
-          </div>
-
-          <!-- The cards keep about the size the designs draw them, 190px, as
-               many across as fit: three on desktop, two beside the profile
-               on a tablet. The pin first, and the cards on their way last. -->
-          <div
-            v-if="view === 'grid' && (pin || feed.length || shimmerCards)"
-            class="grid grid-cols-[repeat(auto-fill,minmax(11.25rem,1fr))] gap-x-3 gap-y-4 items-start"
-          >
-            <BaseTweetCard
-              v-if="pin"
+          <template v-else>
+            <!-- Keyed like the rest, so its copied state doesn't carry over to
+                 the next profile's pin. -->
+            <BaseTweet
+              v-if="pin && view === 'list'"
               :key="pin.id"
               :tweet="pin"
               variant="pinned"
-              @open-media="openGridMedia(pin)"
             />
 
-            <BaseTweetCard
-              v-for="item in feed"
-              :key="item.id"
-              :tweet="item.retweeted ?? item"
-              :variant="item.retweeted ? 'repost' : 'own'"
-              @open-media="openGridMedia(item.retweeted ?? item)"
-            />
+            <!-- After words or dates that found nothing, the way back to
+                 everything follows in the same sentence, as Try again does
+                 under the tweets. -->
+            <p v-if="feedNote" class="pt-12 text-center text-sm text-muted">
+              {{ feedNote }}<template v-if="noteClears">.
+                <ULink class="text-primary underline" @click="showEverything">
+                  {{ noteClears }}
+                </ULink>
+              </template>
+            </p>
 
-            <ShimmerCard v-for="n in shimmerCards" :key="`shimmer-${n}`" />
-          </div>
+            <div
+              v-else-if="firstPageFailed"
+              role="status"
+              class="pt-12 flex flex-col items-center gap-y-1 text-center"
+            >
+              <p>{{ couldntLoad }}</p>
+              <ULink class="text-sm text-primary underline" @click="tryMoreAgain">
+                Try again
+              </ULink>
+            </div>
 
-          <template v-else-if="view === 'list'">
-            <!-- Each reply under the tweet it answers. -->
-            <template v-if="tab === 'replies'">
-              <FeedReply
+            <!-- The cards keep about the size the designs draw them, 190px, as
+                 many across as fit: three on desktop, two beside the profile
+                 on a tablet. A phone has two, narrower, as its design draws
+                 them. The pin first, and the cards on their way last. -->
+            <div
+              v-if="view === 'grid' && (pin || feed.length || shimmerCards)"
+              class="grid grid-cols-2 md:grid-cols-[repeat(auto-fill,minmax(11.25rem,1fr))] gap-x-3 gap-y-4 items-start"
+            >
+              <BaseTweetCard
+                v-if="pin"
+                :key="pin.id"
+                :tweet="pin"
+                variant="pinned"
+                @open-media="openGridMedia(pin)"
+              />
+
+              <BaseTweetCard
                 v-for="item in feed"
                 :key="item.id"
-                :reply="item"
-                :handle="profile.handle"
+                :tweet="item.retweeted ?? item"
+                :variant="item.retweeted ? 'repost' : 'own'"
+                @open-media="openGridMedia(item.retweeted ?? item)"
               />
-            </template>
 
-            <template v-else>
-              <template v-for="group in feedGroups" :key="group[0].id">
-                <FeedThread v-if="group.length > 1" :parts="group" />
+              <ShimmerCard v-for="n in shimmerCards" :key="`shimmer-${n}`" />
+            </div>
 
-                <BaseTweet
-                  v-else
-                  :tweet="group[0].retweeted ?? group[0]"
-                  :variant="group[0].retweeted ? 'repost' : 'own'"
+            <template v-else-if="view === 'list'">
+              <!-- Each reply under the tweet it answers. -->
+              <template v-if="tab === 'replies'">
+                <FeedReply
+                  v-for="item in feed"
+                  :key="item.id"
+                  :reply="item"
+                  :handle="profile.handle"
                 />
               </template>
+
+              <template v-else>
+                <template v-for="group in feedGroups" :key="group[0].id">
+                  <FeedThread v-if="group.length > 1" :parts="group" />
+
+                  <BaseTweet
+                    v-else
+                    :tweet="group[0].retweeted ?? group[0]"
+                    :variant="group[0].retweeted ? 'repost' : 'own'"
+                  />
+                </template>
+              </template>
+
+              <!-- The tweets on their way: a screenful for a first page, the
+                   next one for each page after it. -->
+              <ShimmerFeed v-if="firstPageLoading || loadingMore[tab]" :more="!firstPageLoading" />
             </template>
 
-            <!-- The tweets on their way: a screenful for a first page, the
-                 next one for each page after it. -->
-            <ShimmerFeed v-if="firstPageLoading || loadingMore[tab]" :more="!firstPageLoading" />
+          <!-- Watched by the observer above: in reach means fetch the next page.
+               What is on its way shows above it, in the shimmer; here it is
+               only said, for screen readers. `relative` keeps the sr-only label
+               inside the column. Without it the label is positioned against
+               the page, lands thousands of pixels down, and makes the whole
+               page scroll while loading. -->
+          <div
+            ref="sentinel"
+            role="status"
+            class="relative flex justify-center"
+          >
+            <span v-if="firstPageLoading || loadingMore[tab]" class="sr-only">
+              {{ loadingLabel }}
+            </span>
+
+            <p v-else-if="loadMoreFailed[tab] && !firstPageFailed" class="text-sm text-muted">
+              Couldn’t load more tweets.
+              <ULink class="text-primary underline" @click="tryMoreAgain">
+                Try again
+              </ULink>
+            </p>
+          </div>
           </template>
-
-        <!-- Watched by the observer above: in reach means fetch the next page.
-             What is on its way shows above it, in the shimmer; here it is
-             only said, for screen readers. `relative` keeps the sr-only label
-             inside the column. Without it the label is positioned against
-             the page, lands thousands of pixels down, and makes the whole
-             page scroll while loading. -->
-        <div
-          ref="sentinel"
-          role="status"
-          class="relative flex justify-center"
-        >
-          <span v-if="firstPageLoading || loadingMore[tab]" class="sr-only">
-            {{ loadingLabel }}
-          </span>
-
-          <p v-else-if="loadMoreFailed[tab] && !firstPageFailed" class="text-sm text-muted">
-            Couldn’t load more tweets.
-            <ULink class="text-primary underline" @click="tryMoreAgain">
-              Try again
-            </ULink>
-          </p>
         </div>
-        </template>
       </div>
     </div>
   </UContainer>
