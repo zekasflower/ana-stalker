@@ -9,8 +9,8 @@
  *
  * Both are solved by the same thing: requests go to /api/twitter on our own
  * origin, and whatever serves that path attaches the key. In development
- * that is the proxy in vite.config.js; in production it needs to be a
- * serverless function doing the same job.
+ * that is the proxy in vite.config.js; online it is the function in
+ * api/twitter.js, which vercel.json sends that path to.
  */
 const BASE_URL = import.meta.env.VITE_TWITTER_API_BASE || '/api/twitter'
 
@@ -332,7 +332,7 @@ async function request(path) {
     const message = body?.msg ?? ''
 
     if (/not found/i.test(message)) {
-      throw new TwitterApiError('Not found on X.', 'not-found')
+      throw new TwitterApiError('Not found on Twitter.', 'not-found')
     }
 
     throw new TwitterApiError(message || 'Lookup failed.', 'api')
@@ -347,7 +347,7 @@ export async function fetchProfile(handle) {
   // A suspended account comes back as a success with `unavailable` set and
   // no profile in it. There is nothing to show, so it counts as not found.
   if (!body.data?.userName || body.data.unavailable) {
-    throw new TwitterApiError(`We couldn't find @${handle} on X.`, 'not-found')
+    throw new TwitterApiError(`We couldn't find @${handle} on Twitter.`, 'not-found')
   }
 
   return normalizeProfile(body.data)

@@ -2,7 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "ana-stalker",
+      "name": "stalki",
       "runtimeExecutable": "yarn",
       "runtimeArgs": ["dev"],
       "port": 5173

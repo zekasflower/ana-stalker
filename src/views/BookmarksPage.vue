@@ -12,7 +12,7 @@ const bookmarks = useBookmarksStore()
 const shown = ref([...bookmarks.list])
 
 // The tab reads as the Targets page's does.
-const SITE_NAME = 'Ana Stalker'
+const SITE_NAME = 'Stalki'
 
 document.title = `Bookmarks / ${SITE_NAME}`
 onBeforeUnmount(() => { document.title = SITE_NAME })

@@ -70,11 +70,12 @@ const missing = computed(() => !failure.value && (
   || (!tweetId.value && !profile.value.isProtected && !store.tweetsFor(username.value))
 ))
 
-// The tab reads the way X's does, "Name (@handle) / X" on a profile and
-// 'Name on X: "text" / X' on a tweet, with this site's name at the end. Until
+// The tab reads the way Twitter's does, "Name (@handle) / Twitter" on a
+// profile and 'Name on Twitter: "text" / Twitter' on a tweet, with this
+// site's name at the end and "Twitter" where it names itself. Until
 // the profile is here, and once the page is left, it's just the site's name
 // (as in index.html).
-const SITE_NAME = 'Ana Stalker'
+const SITE_NAME = 'Stalki'
 
 watchEffect(() => {
   const account = profile.value
@@ -84,7 +85,7 @@ watchEffect(() => {
     const text = tweet.parts.map(part => part.text).join('')
     const name = tweet.author.name || `@${tweet.author.handle}`
 
-    document.title = `${name} on X${text ? `: "${text}"` : ''} / ${SITE_NAME}`
+    document.title = `${name} on Twitter${text ? `: "${text}"` : ''} / ${SITE_NAME}`
     return
   }
 
@@ -929,7 +930,7 @@ const tabsUi = {
         class="pt-12 flex flex-col items-center gap-y-1 text-center"
       >
         <template v-if="status === 'not-found'">
-          <p>@{{ username }} isn’t on X</p>
+          <p>@{{ username }} isn’t on Twitter</p>
           <p class="text-sm text-muted">Check the username and try again.</p>
         </template>
 

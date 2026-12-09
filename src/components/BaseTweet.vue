@@ -434,7 +434,7 @@ function openMedia(item) {
               size="xs"
               icon="lucide:twitter"
               :to="tweet.url"
-              aria-label="View original on X"
+              aria-label="View original on Twitter"
               target="_blank"
               rel="noopener noreferrer"
               :ui="{

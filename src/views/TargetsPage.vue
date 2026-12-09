@@ -36,7 +36,7 @@ function toggle(target, index) {
 
 // The tab reads as a profile's does, with this page's name in place of the
 // account's (see TargetPage), and goes back to just the site's name after.
-const SITE_NAME = 'Ana Stalker'
+const SITE_NAME = 'Stalki'
 
 document.title = `Targets / ${SITE_NAME}`
 onBeforeUnmount(() => { document.title = SITE_NAME })

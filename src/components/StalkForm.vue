@@ -55,9 +55,9 @@ watch(() => state.account, () => { message.value = '' })
 const TOO_MANY = 'Too many lookups. Try again in a minute.'
 
 function failureMessage(code, handle) {
-  if (code === 'not-found') return `No account called @${handle} on X`
+  if (code === 'not-found') return `No account called @${handle} on Twitter`
   if (code === 'rate-limited') return TOO_MANY
-  return 'Couldn’t reach X. Try again.'
+  return 'Couldn’t reach Twitter. Try again.'
 }
 
 function goToTarget(username) {
@@ -111,7 +111,7 @@ async function onSubmit(event) {
     await goToTarget(profile.handle)
   } catch (error) {
     if (isMini.value) {
-      // The profile page shows "isn't on X" or "Couldn't load" from this,
+      // The profile page shows "isn't on Twitter" or "Couldn't load" from this,
       // without asking the API a second time.
       store.setFailure(handle, error?.code)
       store.rememberQuery(typed, handle)

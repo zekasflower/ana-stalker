@@ -43,7 +43,7 @@ const leavesOnPhones = computed(() => route.name === 'target')
            its eyes, so not here too. -->
       <template #left>
         <div>
-          <ULink v-if="route.path !== '/' && route.name !== 'not-found'" to="/" aria-label="Ana Stalker">
+          <ULink v-if="route.path !== '/' && route.name !== 'not-found'" to="/" aria-label="Stalki">
             <BaseLogo class="w-16 md:w-20 h-auto" />
           </ULink>
         </div>

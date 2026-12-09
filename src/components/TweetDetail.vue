@@ -207,7 +207,7 @@ function goBack() {
           <UButton
             variant="link"
             size="md"
-            label="View more replies on X"
+            label="View more replies on Twitter"
             trailing-icon="lucide:external-link"
             :to="tweet.url"
             target="_blank"

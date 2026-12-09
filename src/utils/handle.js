@@ -29,7 +29,7 @@ export const accountSchema = v.pipe(
   v.transform(toHandle),
   v.check(
     handle => !RESERVED.has(handle.toLowerCase()),
-    'That is an X system page, not a profile'
+    'That is a Twitter system page, not a profile'
   ),
   v.regex(
     /^[A-Za-z0-9_]{1,15}$/,

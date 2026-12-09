@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => {
   // Without the key every lookup is rejected, and the app has no visible
   // error state yet, so say it here where it will be seen.
   if (!env.TWITTERAPI_KEY) {
-    console.warn('\n[ana-stalker] TWITTERAPI_KEY is not set in .env, so lookups will fail.\n')
+    console.warn('\n[stalki] TWITTERAPI_KEY is not set in .env, so lookups will fail.\n')
   }
 
   return {
