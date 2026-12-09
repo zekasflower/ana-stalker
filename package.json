@@ -14,6 +14,7 @@
     "@nuxt/ui": "^4.13.1",
     "@panzoom/panzoom": "^4.6.2",
     "@tailwindcss/vite": "^4.3.5",
+    "@vercel/analytics": "^2.0.1",
     "pinia": "^4.1.0",
     "tailwindcss": "^4.3.5",
     "valibot": "^1.5.0",
