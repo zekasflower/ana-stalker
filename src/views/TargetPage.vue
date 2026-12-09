@@ -889,9 +889,11 @@ const dateFieldUi = {
 
 // Its calendar, in the page's own colours: squared like the buttons, the
 // picked day filled with the text colour rather than the accent, everything
-// around the days muted.
+// around the days muted. It stands above what a phone keeps on screen, the
+// tabs' line at the top and the search bar at the bottom: opening upwards
+// for want of room below, it would otherwise pass behind the tabs.
 const calendarPopoverUi = {
-  content: 'rounded-none shadow-none bg-secondary ring-oil/30 dark:ring-zinc-700',
+  content: 'z-20 rounded-none shadow-none bg-secondary ring-oil/30 dark:ring-zinc-700',
 }
 
 const calendarUi = {
