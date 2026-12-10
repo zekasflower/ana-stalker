@@ -64,20 +64,28 @@ function goToTarget(username) {
   return router.push({ name: 'target', params: { username } })
 }
 
-/** The schema turned the input down. An empty field isn't a lookup, so it
- *  gets no line. */
+// Where the homepage's button leads with nothing typed: the account of
+// whoever made the app.
+const DEFAULT_HANDLE = 'akadivlopr'
+
+/** The schema turned the input down. On the homepage an empty field goes to
+ *  the default account; in the mini form it isn't a lookup, and gets no
+ *  line. */
 function onInvalid() {
-  if (!isMini.value && state.account.trim()) {
-    message.value = 'That isn’t a username or profile link'
-  }
+  if (isMini.value) return
+
+  if (state.account.trim()) message.value = 'That isn’t a username or profile link'
+  else stalk(DEFAULT_HANDLE, DEFAULT_HANDLE)
 }
 
-async function onSubmit(event) {
+function onSubmit(event) {
+  return stalk(state.account, event.data.account)
+}
+
+/** Looks `handle` up and opens its profile. `typed` is what the field held. */
+async function stalk(typed, handle) {
   if (loading.value) return          // a lookup is already out
   if (looksAutomated()) return       // honeypot or instant submit: give nothing away
-
-  const typed = state.account
-  const handle = event.data.account
 
   // Already looked this one up — navigate without spending a credit. The
   // stored handle is used so the address reads the same as on a first lookup,

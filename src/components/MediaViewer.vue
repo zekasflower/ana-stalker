@@ -62,6 +62,25 @@ watch(open, (isOpen, _, onCleanup) => {
 const route = useRoute()
 watch(() => route.fullPath, () => { open.value = false })
 
+/*
+ * The viewer fills the screen, so it has no backdrop to click. A click on the
+ * empty space around the media closes it instead, anywhere that isn't the
+ * media or a control. Only a click that also began there: a zoomed photo's
+ * drag can end outside the photo, and that still counts as a click on what
+ * holds both ends. The press is read on its way down (capture), since
+ * Panzoom keeps the photo's own from travelling up.
+ */
+const NOT_EMPTY = 'img, video, button, input, ol, [data-control]'
+let pressedEmpty = false
+
+function onPress(event) {
+  pressedEmpty = !event.target.closest(NOT_EMPTY)
+}
+
+function onClick(event) {
+  if (pressedEmpty && !event.target.closest(NOT_EMPTY) && !downloading.value) open.value = false
+}
+
 // It opens with the focus on itself, not on the first thumbnail, where Enter
 // or the space bar would jump to that one.
 function focusViewer(event) {
@@ -406,7 +425,12 @@ const ARROW = [
     }"
   >
     <template #content>
-      <div v-if="current" class="relative flex flex-col h-full">
+      <div
+        v-if="current"
+        class="relative flex flex-col h-full"
+        @pointerdown.capture="onPress"
+        @click="onClick"
+      >
         <header class="relative flex items-center justify-end gap-x-3 h-14 px-4 shrink-0 md:h-16 md:px-6">
           <!-- Placed in its own right at every width (`relative` on a
                phone), so each thumbnail's offset is from the strip's start,
@@ -532,6 +556,7 @@ const ARROW = [
             color="neutral"
             variant="none"
             class="w-43"
+            data-control
             :min="fit"
             :max="maxZoom"
             :step="0.1"
