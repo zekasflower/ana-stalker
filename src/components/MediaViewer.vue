@@ -18,9 +18,13 @@ const isGif = computed(() => current.value?.type === 'animated_gif')
 const title = computed(() => (current.value ? `Media from @${current.value.handle}` : 'Media'))
 
 // Both arrows always show, as in the design, so each end leads round to the
-// other.
+// other. Not forwards from the end of a list that is still arriving, though:
+// its next part is already asked for (askForMore), and the next press moves
+// on once it is in.
 function step(direction) {
   const count = items.value.length
+  if (direction > 0 && index.value === count - 1 && moreLeft.value) return
+
   index.value = (index.value + direction + count) % count
 }
 
@@ -112,9 +116,13 @@ const box = computed(() => natural.value && {
 
 /*
  * The feed's copy shows straight away, already loaded; the original upload,
- * up to 4096px a side, replaces it once it arrives, for zooming into.
+ * up to 4096px a side, replaces it once it arrives, for zooming into. A
+ * profile's picture or banner names its own (`full`): those addresses take
+ * no size the same way.
  */
 function fullSrc(item) {
+  if (item.full) return item.full
+
   const url = new URL(item.src)
   url.searchParams.set('name', 'orig')
   return url.href
@@ -332,7 +340,8 @@ async function download() {
     const href = URL.createObjectURL(await response.blob())
     const link = Object.assign(document.createElement('a'), {
       href,
-      download: new URL(url).pathname.split('/').pop(),
+      // A banner's address ends in its size, no file name, so it brings one.
+      download: item.name ?? new URL(url).pathname.split('/').pop(),
     })
 
     link.click()
@@ -459,7 +468,9 @@ const ARROW = [
               @click="download"
             />
 
+            <!-- A profile's picture or banner is from no tweet to save. -->
             <UButton
+              v-if="current.tweetId"
               color="neutral"
               variant="link"
               icon="lucide:bookmark"

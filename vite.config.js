@@ -8,8 +8,8 @@ export default defineConfig(({ mode }) => {
   // stay in the Node process — nothing here is inlined into the client bundle.
   const env = loadEnv(mode, process.cwd(), '')
 
-  // Without the key every lookup is rejected, and the app has no visible
-  // error state yet, so say it here where it will be seen.
+  // Without the key every lookup is rejected, so say it here at start-up,
+  // where the cause is obvious.
   if (!env.TWITTERAPI_KEY) {
     console.warn('\n[stalki] TWITTERAPI_KEY is not set in .env, so lookups will fail.\n')
   }
@@ -18,6 +18,18 @@ export default defineConfig(({ mode }) => {
     plugins: [
       vue(),
       ui({
+        // The three icons that aren't Lucide's are built into the bundle from
+        // the installed @iconify-json/game-icons, rather than fetched from
+        // Iconify's API when a profile first shows them.
+        icon: {
+          clientBundle: {
+            icons: [
+              'game-icons:dagger-rose',
+              'game-icons:cave-entrance',
+              'game-icons:potion-of-madness'
+            ]
+          }
+        },
         ui: {
           button: {
             slots: {
@@ -39,7 +51,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         // twitterapi.io sends no CORS headers, so the browser cannot call it
         // directly. This proxy also keeps the API key out of the bundle.
-        // Production needs an equivalent function serving /api/twitter.
+        // In production api/twitter.js does this, and adds the lookup cap.
         '/api/twitter': {
           target: 'https://api.twitterapi.io',
           changeOrigin: true,

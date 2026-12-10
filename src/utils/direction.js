@@ -19,3 +19,16 @@ export function isRtl(parts) {
 
   return null
 }
+
+/**
+ * Which way a run of tweets (a thread, an exchange) reads: its first tweet
+ * with words decides. Left to right when none has any.
+ */
+export function readsRtl(tweets) {
+  for (const tweet of tweets) {
+    const rtl = isRtl(tweet.parts)
+    if (rtl !== null) return rtl
+  }
+
+  return false
+}

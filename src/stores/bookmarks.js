@@ -40,8 +40,14 @@ export const useBookmarksStore = defineStore('bookmarks', () => {
   // going to the top as a new one does.
   const letGo = new Map()
 
+  // A full or blocked storage keeps the list for this visit only, as with the
+  // lookup count (useStalkGuard): not worth breaking the page over.
   function save() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list.value))
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list.value))
+    } catch {
+      // Kept in memory.
+    }
   }
 
   function has(id) {

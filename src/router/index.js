@@ -52,7 +52,6 @@ const routes = [
     path: '/target/:username',
     name: 'target',
     component: TargetPage,
-    beforeEnter: checkHandle,
   },
 
   // A tweet and its replies, beside the profile it was opened from.
@@ -62,7 +61,6 @@ const routes = [
     path: '/target/:username/tweet/:tweetId(\\d+)',
     name: 'tweet',
     component: TargetPage,
-    beforeEnter: checkHandle,
   },
 
   // The accounts saved with the Target button.
@@ -97,5 +95,51 @@ const router = createRouter({
   },
 })
 
+// On every move to a profile or a tweet, not only on entering the route: going
+// from one profile to another stays in the same route, and would skip a check
+// placed on the route itself.
+router.beforeEach((to) => {
+  if (to.name === 'target' || to.name === 'tweet') return checkHandle(to)
+})
+
+// The address last loaded in full for a missing page file, so one that is
+// still missing after that isn't loaded over and over.
+const RELOADED_KEY = 'stalk:reloaded'
+
+function reloadedFor(address) {
+  try {
+    if (sessionStorage.getItem(RELOADED_KEY) === address) return true
+    sessionStorage.setItem(RELOADED_KEY, address)
+  } catch {
+    // Storage off: the address check below still stops a loop.
+  }
+
+  return false
+}
+
+// A tab left open across a deploy asks for page files that are gone. Loading
+// the wanted address in full brings the new build. Only when moving within
+// the app: on a direct load the address is already this one, and loading it
+// again would go round in circles.
+router.onError((error, to) => {
+  const stale = /dynamically imported module|module script failed|unable to preload css/i.test(error?.message ?? '')
+  if (!stale || !to?.fullPath) return
+
+  const here = window.location.pathname + window.location.search + window.location.hash
+  if (to.fullPath === here || to.fullPath === router.resolve(here).fullPath) return
+
+  if (!reloadedFor(to.fullPath)) window.location.assign(to.fullPath)
+})
+
+// A page that opened fine may be loaded in full again after a later deploy.
+router.afterEach((to, from, failure) => {
+  if (failure) return
+
+  try {
+    sessionStorage.removeItem(RELOADED_KEY)
+  } catch {
+    // Nothing was kept.
+  }
+})
 
 export default router

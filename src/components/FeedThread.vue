@@ -1,9 +1,9 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { fetchConversation } from '@/api/twitter'
 import { useGeneralStore } from '@/stores/general'
-import { isRtl } from '@/utils/direction'
+import { readsRtl } from '@/utils/direction'
 import { once } from '@/utils/once'
 
 const props = defineProps({
@@ -29,7 +29,8 @@ const isWhole = computed(() => (
 /*
  * The rest comes from the latest part's conversation, the lookup its own
  * page makes, so opening that page afterwards costs nothing. Until it
- * arrives, or if it fails, the parts the timeline sent stand in.
+ * arrives, or if it fails or comes back without the whole thread, the parts
+ * the timeline sent stand in.
  */
 const conversation = computed(() => store.repliesFor(last.value.id))
 const restFailed = ref(false)
@@ -48,7 +49,34 @@ async function loadRest() {
   }
 }
 
-watch(() => last.value.id, loadRest, { immediate: true })
+/*
+ * A lookup costs a credit, so it waits until the thread is near the screen:
+ * one the reader never scrolls to is never asked about. The gap's shimmer
+ * holds its place until then.
+ */
+const root = useTemplateRef('root')
+const near = ref(false)
+let nearWatcher = null
+
+onMounted(() => {
+  nearWatcher = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry.isIntersecting) return
+
+      near.value = true
+      nearWatcher.disconnect()
+    },
+    // As early as the feed asks for its next page (useTargetFeeds).
+    { rootMargin: '600px 0px' }
+  )
+  nearWatcher.observe(root.value)
+})
+
+onBeforeUnmount(() => nearWatcher?.disconnect())
+
+watch([() => last.value.id, near], () => {
+  if (near.value) loadRest()
+})
 
 /**
  * Where the rest goes while it is on its way, which the shimmer keeps for
@@ -72,7 +100,7 @@ const gap = computed(() => {
  */
 const shown = computed(() => {
   const above = conversation.value?.above
-  if (isWhole.value || !above) return props.parts
+  if (isWhole.value || !above?.length) return props.parts
 
   const chain = [...above, last.value]
   const handle = last.value.author.handle.toLowerCase()
@@ -80,19 +108,16 @@ const shown = computed(() => {
 
   while (start > 0 && chain[start - 1].author.handle.toLowerCase() === handle) start--
 
-  return chain.slice(start)
+  // A chain the payload cut short (a deleted tweet, a missing link) must not
+  // drop tweets the timeline already sent.
+  const run = chain.slice(start)
+  const ids = new Set(run.map(tweet => String(tweet.id)))
+
+  return props.parts.every(part => ids.has(String(part.id))) ? run : props.parts
 })
 
-// Which way the thread reads: its first tweet with words decides. Left to
-// right when none has any.
-const readsRtl = computed(() => {
-  for (const tweet of shown.value) {
-    const rtl = isRtl(tweet.parts)
-    if (rtl !== null) return rtl
-  }
-
-  return false
-})
+// Which way the thread reads: its first tweet with words decides.
+const rtl = computed(() => readsRtl(shown.value))
 </script>
 
 <!-- A thread in the feed, read whole: its tweets as the list shows them, as
@@ -100,11 +125,12 @@ const readsRtl = computed(() => {
      text starts from, as a quote is set off. -->
 <template>
   <div
+    ref="root"
     class="flex flex-col gap-y-4 border-oil/30 dark:border-zinc-700"
-    :class="readsRtl ? 'border-r pr-3' : 'border-l pl-3'"
+    :class="rtl ? 'border-r pr-3' : 'border-l pl-3'"
   >
     <template v-for="(part, index) in shown" :key="part.id">
-      <ShimmerTweet v-if="index === gap" :lines="['100%', '76%']" :rtl="readsRtl" />
+      <ShimmerTweet v-if="index === gap" :lines="['100%', '76%']" :rtl="rtl" />
       <BaseTweet :tweet="part" variant="own" />
     </template>
   </div>

@@ -8,8 +8,8 @@
     <header>
       <span class="shimmer block aspect-3/1 -mx-4 sm:-mx-6 md:mx-0" />
 
-      <div class="-mt-5 md:-mt-6 md:px-4">
-        <span class="block size-16 p-1 md:size-28 md:p-2 rounded-full bg-secondary">
+      <div class="-mt-7 md:-mt-6 md:px-2">
+        <span class="block size-20 p-1 md:size-28 md:p-2 rounded-full bg-secondary">
           <span class="shimmer block size-full rounded-full" />
         </span>
       </div>

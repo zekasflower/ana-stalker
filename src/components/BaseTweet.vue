@@ -9,6 +9,7 @@ import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { useBookmarksStore } from '@/stores/bookmarks'
 import { isRtl } from '@/utils/direction'
 import { compactNumber, tweetDate } from '@/utils/format'
+import { tweetPagePath } from '@/utils/tweet'
 
 const props = defineProps({
   tweet: { type: Object, required: true },
@@ -114,9 +115,7 @@ const stats = computed(() => [
  * its author's.
  */
 const route = useRoute()
-const pagePath = computed(() => (
-  `/target/${route.params.username || props.tweet.author.handle}/tweet/${props.tweet.id}`
-))
+const pagePath = computed(() => tweetPagePath(route, props.tweet))
 const ownLink = computed(() => new URL(pagePath.value, window.location.origin).href)
 
 // Anywhere on it opens the page too, except on the page itself.
@@ -333,17 +332,19 @@ function openMedia(item) {
                against), its top level with the author line, as the design
                draws it: the tweets themselves line up down the column
                whoever wrote them. -->
-          <UAvatar
-            v-shimmer
-            :src="tweet.author.avatar ?? undefined"
-            :alt="tweet.author.name"
-            :ui="{
-              root: [
-                'size-7 shrink-0',
-                variant === 'bookmark' && 'md:absolute md:top-0 md:-left-[46px] md:size-9'
-              ]
-            }"
-          />
+          <!-- The picture opens its account's profile, as a mention does. -->
+          <RouterLink
+            :to="`/target/${tweet.author.handle}`"
+            class="shrink-0 flex rounded-full"
+            :class="variant === 'bookmark' && 'md:absolute md:top-0 md:-left-[46px]'"
+          >
+            <UAvatar
+              v-shimmer
+              :src="tweet.author.avatar ?? undefined"
+              :alt="tweet.author.name"
+              :ui="{ root: ['size-7', variant === 'bookmark' && 'md:size-9'] }"
+            />
+          </RouterLink>
 
           <!-- Each keeps its text direction to itself (`dir` isolates it).
                An Arabic name otherwise pulls the "@" and any digits the
@@ -393,10 +394,13 @@ function openMedia(item) {
               }"
             />
 
-            <span v-else class="flex items-center gap-x-1 p-0.5">
-              <UIcon :name="stat.icon" class="size-4" />
+            <span v-else class="relative flex items-center gap-x-1 p-0.5">
+              <UIcon :name="stat.icon" class="size-4" aria-hidden="true" />
               <!-- Like X, a count of nothing is just the icon. -->
               <span v-if="stat.value" v-text="compactNumber(stat.value)" class="text-xs font-medium" />
+              <!-- Which count this is, for a screen reader: the icon alone
+                   says it by eye. -->
+              <span class="sr-only">{{ stat.key }}</span>
             </span>
           </li>
 

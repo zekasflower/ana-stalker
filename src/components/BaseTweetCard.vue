@@ -7,6 +7,7 @@ import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { vShimmer } from '@/directives/shimmer'
 import { useBookmarksStore } from '@/stores/bookmarks'
 import { tweetDate } from '@/utils/format'
+import { tweetPagePath } from '@/utils/tweet'
 
 const props = defineProps({
   /** The tweet to show: for a repost, the one reposted. */
@@ -35,6 +36,11 @@ const posted = computed(() => tweetDate(props.tweet.date, now.value))
 // A card shows one thing: the first photo, or a video's still, or failing
 // that the text. A quote with nothing of its own shows what it quotes.
 const still = computed(() => props.tweet.media[0] ?? props.tweet.quoted?.media[0] ?? null)
+// Whose picture that is, for its description: the quoted tweet's author when
+// the still is theirs (as viewerItems has it).
+const stillOwner = computed(() => (
+  props.tweet.media.length ? props.tweet : (props.tweet.quoted ?? props.tweet)
+))
 const parts = computed(() => (
   props.tweet.parts.length ? props.tweet.parts : (props.tweet.quoted?.parts ?? [])
 ))
@@ -50,9 +56,7 @@ const emit = defineEmits(['open-media'])
 // The tweet's page, opened from the date and placed as in the list
 // (BaseTweet).
 const route = useRoute()
-const pagePath = computed(() => (
-  `/target/${route.params.username || props.tweet.author.handle}/tweet/${props.tweet.id}`
-))
+const pagePath = computed(() => tweetPagePath(route, props.tweet))
 
 // So does anywhere on the card its parts leave free, as in the list.
 const openOnClick = useOpenOnClick(pagePath)
@@ -114,12 +118,14 @@ const openOnClick = useOpenOnClick(pagePath)
     <!-- A video or GIF shows its still with the play badge of the quoted
          tweet's thumbnails (BaseMediaGrid). -->
     <div v-if="still" class="relative cursor-zoom-in!" @click.stop="emit('open-media')">
+      <!-- The cursor is on the picture too: the card's own rule for its
+           pictures would otherwise win over the wrapper's. -->
       <img
         v-shimmer
-        class="w-full aspect-5/3 object-cover"
+        class="w-full aspect-5/3 object-cover cursor-zoom-in!"
         loading="lazy"
         :src="still.src"
-        :alt="still.alt || `${still.video ? 'Video' : 'Media'} from @${tweet.author.handle}`"
+        :alt="still.alt || `${still.video ? 'Video' : 'Media'} from @${stillOwner.author.handle}`"
       />
 
       <UIcon

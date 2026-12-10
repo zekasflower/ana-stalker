@@ -25,13 +25,19 @@ const CAPS = [
 
 // Only what the app itself asks for (src/api/twitter.js), and only to read.
 // Anything else would be someone else spending the key.
-const ENDPOINTS = new Set([
-  'user/info',
-  'user/tweet_timeline',
-  'tweet/advanced_search',
-  'tweet/replies/v2',
-  'tweets',
-])
+// Each with the parameters the app sends it: nothing else is passed on.
+const ENDPOINTS = {
+  'user/info': ['userName'],
+  'user/tweet_timeline': ['userId', 'cursor'],
+  'tweet/advanced_search': ['query', 'queryType', 'cursor'],
+  'tweet/replies/v2': ['tweetId', 'queryType', 'cursor'],
+  'tweets': ['tweet_ids'],
+}
+
+// The most tweets asked for by id at once. The app asks for what one page of
+// replies answers, about twenty; a longer list would be one counted lookup
+// spending many.
+const IDS_MOST = 100
 
 /*
  * The counts live in an Upstash Redis store, asked over its REST API: a
@@ -103,11 +109,28 @@ export default async function handler(request, response) {
     return response.status(405).json({ status: 'error', msg: 'Method not allowed.' })
   }
 
+  // Browsers say when a request was set off by another website (an image or
+  // a script on someone else's page), which would spend the visitor's lookups
+  // and everyone's. The app's own are same-origin. A request that doesn't say
+  // (an older browser) is let through. Turned down before it is counted.
+  if (request.headers['sec-fetch-site'] === 'cross-site') {
+    return response.status(403).json({ status: 'error', msg: 'Not from this site.' })
+  }
+
   const { endpoint: given, ...query } = request.query
   const endpoint = [given].flat().filter(Boolean).join('/').replace(/^\/+|\/+$/g, '')
 
-  if (!ENDPOINTS.has(endpoint)) {
+  // hasOwn, so that "constructor" and the like are not taken for endpoints.
+  if (!Object.hasOwn(ENDPOINTS, endpoint)) {
     return response.status(404).json({ status: 'error', msg: 'No such lookup.' })
+  }
+
+  // A parameter given twice counts once, as its first value: the app never
+  // repeats one, and a second list of ids could otherwise pass the check below.
+  const one = name => String([query[name]].flat()[0] ?? '')
+
+  if (endpoint === 'tweets' && one('tweet_ids').split(',').length > IDS_MOST) {
+    return response.status(400).json({ status: 'error', msg: 'Too many tweets asked for.' })
   }
 
   const key = process.env.TWITTERAPI_KEY
@@ -127,8 +150,8 @@ export default async function handler(request, response) {
 
   const url = new URL(`${API}/${endpoint}`)
 
-  for (const [name, value] of Object.entries(query)) {
-    for (const one of [value].flat()) url.searchParams.append(name, one)
+  for (const name of ENDPOINTS[endpoint]) {
+    if (query[name] != null) url.searchParams.set(name, one(name))
   }
 
   let answer

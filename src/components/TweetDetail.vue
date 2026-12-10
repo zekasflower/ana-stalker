@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { fetchConversation, fetchTweet } from '@/api/twitter'
 import { useGeneralStore } from '@/stores/general'
 import { once } from '@/utils/once'
+import { variantFor } from '@/utils/tweet'
 
 const props = defineProps({
   tweetId: { type: String, required: true },
@@ -46,10 +47,7 @@ loadTweet()
 
 // The page stays with the profile it was opened from, so a tweet someone else
 // wrote (one they reposted or quoted, a reply, or one a reply answers) names
-// its author, as in the feed. The profile's own go without.
-function variantFor(shown) {
-  return shown.author.handle.toLowerCase() === props.handle.toLowerCase() ? 'own' : 'byline'
-}
+// its author, as in the feed. The profile's own go without (variantFor).
 
 /*
  * The conversation above it, the rest of its thread and the first page of
@@ -141,7 +139,7 @@ function goBack() {
         v-for="part in conversation?.above"
         :key="part.id"
         :tweet="part"
-        :variant="variantFor(part)"
+        :variant="variantFor(part, handle)"
       />
 
       <!-- With tweets above it, the one the page is for is framed so it
@@ -149,7 +147,7 @@ function goBack() {
            as in the design. -->
       <BaseTweet
         :tweet="tweet"
-        :variant="variantFor(tweet)"
+        :variant="variantFor(tweet, handle)"
         :highlighted="Boolean(conversation?.above.length)"
       />
 
@@ -157,7 +155,7 @@ function goBack() {
         v-for="part in conversation?.below"
         :key="part.id"
         :tweet="part"
-        :variant="variantFor(part)"
+        :variant="variantFor(part, handle)"
       />
 
       <template v-if="hasConversation">
@@ -176,7 +174,7 @@ function goBack() {
           v-for="reply in conversation?.tweets"
           :key="reply.id"
           :tweet="reply"
-          :variant="variantFor(reply)"
+          :variant="variantFor(reply, handle)"
         />
 
         <!-- The replies on their way. -->

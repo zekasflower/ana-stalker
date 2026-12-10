@@ -1,7 +1,8 @@
 <script setup>
 import { computed } from 'vue'
 
-import { isRtl } from '@/utils/direction'
+import { readsRtl } from '@/utils/direction'
+import { variantFor } from '@/utils/tweet'
 
 const props = defineProps({
   /**
@@ -15,22 +16,8 @@ const props = defineProps({
 
 const chain = computed(() => [...props.reply.above, props.reply])
 
-// Someone else's tweet names its author, as in the feed and on a tweet's
-// page. The profile's own go without.
-function variantFor(tweet) {
-  return tweet.author.handle.toLowerCase() === props.handle.toLowerCase() ? 'own' : 'byline'
-}
-
-// Which way the exchange reads: its first tweet with words decides. Left to
-// right when none has any.
-const readsRtl = computed(() => {
-  for (const tweet of chain.value) {
-    const rtl = isRtl(tweet.parts)
-    if (rtl !== null) return rtl
-  }
-
-  return false
-})
+// Which way the exchange reads: its first tweet with words decides.
+const rtl = computed(() => readsRtl(chain.value))
 </script>
 
 <!-- A reply in the Replies tab, as on X: under the tweet it answers, the two
@@ -41,13 +28,15 @@ const readsRtl = computed(() => {
   <div
     v-if="chain.length > 1"
     class="flex flex-col gap-y-4 border-oil/30 dark:border-zinc-700"
-    :class="readsRtl ? 'border-r pr-3' : 'border-l pl-3'"
+    :class="rtl ? 'border-r pr-3' : 'border-l pl-3'"
   >
+    <!-- Someone else's tweet names its author, as in the feed and on a
+         tweet's page. The profile's own go without. -->
     <BaseTweet
       v-for="tweet in chain"
       :key="tweet.id"
       :tweet="tweet"
-      :variant="variantFor(tweet)"
+      :variant="variantFor(tweet, handle)"
     />
   </div>
 

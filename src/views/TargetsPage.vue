@@ -62,6 +62,8 @@ onBeforeUnmount(() => { document.title = SITE_NAME })
             v-if="target.banner && !brokenBanners.has(target.handle)"
             v-shimmer
             class="absolute inset-0 size-full object-cover"
+            loading="lazy"
+            decoding="async"
             :src="target.banner"
             alt=""
             @error="brokenBanners.add(target.handle)"

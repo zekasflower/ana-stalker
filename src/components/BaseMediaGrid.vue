@@ -44,7 +44,7 @@ const tiles = computed(() => {
     >
       <img
         v-shimmer
-        class="size-full object-cover"
+        class="size-full object-cover cursor-zoom-in!"
         loading="lazy"
         :src="tile.src"
         :alt="tile.alt || alt"

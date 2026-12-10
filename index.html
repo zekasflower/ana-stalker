@@ -9,6 +9,27 @@
          so the whole document sends none. Nothing here needs one. -->
     <meta name="referrer" content="no-referrer" />
     <title>Stalki</title>
+    <meta name="description" content="Look up any Twitter account and keep watch — their tweets, media and stats, all on one page." />
+
+    <!-- The page's colour, decided before anything is drawn: without this the
+         class arrives only once the app's script has loaded, and the page
+         shows white until then. It reads what VueUse's colour mode reads (its
+         `vueuse-color-scheme` entry, else the system's setting), so the app
+         finds the class it would have set itself. -->
+    <script>
+      (function () {
+        var mode = null
+        try { mode = localStorage.getItem('vueuse-color-scheme') } catch (e) {}
+        var dark = mode === 'dark' || (mode !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.add(dark ? 'dark' : 'light')
+      })()
+    </script>
+
+    <!-- The font, asked for here rather than from inside the stylesheet, so
+         it loads alongside the app's CSS instead of after it. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Crimson+Pro:ital,wght@0,200..900;1,200..900&display=swap" />
 
     <meta property="og:type" content="website"/>
     <meta property="og:site_name" content="Stalki"/>
