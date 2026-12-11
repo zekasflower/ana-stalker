@@ -149,13 +149,19 @@ const pin = computed(() => (
 ))
 
 /**
- * In the grid, a card's still opens the media of every card in it, in the
- * grid's order, starting at that card's, so the viewer pages through them
- * all.
+ * In the grid, a card's still opens its own tweet's media, as in the list.
+ * Only on the Media tab, where the media are the point, does it open those
+ * of every card, in the grid's order, starting at that card's, so the viewer
+ * pages through them all ("See all media" is the way to that elsewhere).
  */
 const viewer = useMediaViewer()
 
 function openGridMedia(tweet) {
+  if (tab.value !== 'media') {
+    viewer.show(viewerItems(tweet))
+    return
+  }
+
   const cards = [pin.value, ...feed.value.map(item => item.retweeted ?? item)].filter(Boolean)
   // A quote with no media of its own brings what it quotes, which may be in
   // the grid already, as itself or under another quote. Each is shown once,

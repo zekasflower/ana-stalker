@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { useCopyLink } from '@/composables/useCopyLink'
 import { useNow } from '@/composables/useNow'
 import { useOpenOnClick } from '@/composables/useOpenOnClick'
 import { vShimmer } from '@/directives/shimmer'
@@ -54,19 +55,23 @@ const isBookmarked = computed(() => bookmarks.has(props.tweet.id))
 const emit = defineEmits(['open-media'])
 
 // The tweet's page, opened from the date and placed as in the list
-// (BaseTweet).
+// (BaseTweet), whose link button copies its full address as there.
 const route = useRoute()
 const pagePath = computed(() => tweetPagePath(route, props.tweet))
+const ownLink = computed(() => new URL(pagePath.value, window.location.origin).href)
+const { copied, copy: copyLink } = useCopyLink(ownLink)
 
 // So does anywhere on the card its parts leave free, as in the list.
 const openOnClick = useOpenOnClick(pagePath)
 </script>
 
-<!-- A tweet in the grid view: its date and two of the list's buttons over a
-     picture of a fixed shape, or over five lines of its text. -->
+<!-- A tweet in the grid view: its date and three of the list's buttons over a
+     picture of a fixed shape, or over five lines of its text. It runs the
+     whole height of its row (self-stretch), so a card of a line or two opens
+     from the space under its text too, not from the text alone. -->
 <template>
   <section
-    class="flex flex-col gap-y-1 min-w-0 cursor-pointer [&_img]:cursor-default"
+    class="self-stretch flex flex-col gap-y-1 min-w-0 cursor-pointer [&_img]:cursor-default"
     data-tweet
     v-on="openOnClick"
   >
@@ -98,6 +103,17 @@ const openOnClick = useOpenOnClick(pagePath)
             leadingIcon: isBookmarked && '*:stroke-primary *:fill-primary'
           }"
           @click="bookmarks.toggle(tweet)"
+        />
+
+        <UButton
+          variant="link"
+          size="xs"
+          :icon="copied ? 'lucide:check' : 'lucide:link'"
+          :aria-label="copied ? 'Link copied' : 'Copy link to tweet'"
+          :ui="{
+            base: 'p-0.5 text-muted'
+          }"
+          @click="copyLink"
         />
 
         <UButton

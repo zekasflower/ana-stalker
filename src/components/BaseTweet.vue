@@ -1,7 +1,8 @@
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 
+import { useCopyLink } from '@/composables/useCopyLink'
 import { useNow } from '@/composables/useNow'
 import { useMediaViewer, viewerItems } from '@/composables/useMediaViewer'
 import { vShimmer } from '@/directives/shimmer'
@@ -122,26 +123,7 @@ const ownLink = computed(() => new URL(pagePath.value, window.location.origin).h
 const opensPage = computed(() => String(route.params.tweetId ?? '') !== String(props.tweet.id))
 const openOnClick = useOpenOnClick(pagePath, opensPage)
 
-// The link icon turns into a check for a moment once the link is copied.
-const COPIED_FOR_MS = 1500
-const copied = ref(false)
-let copiedTimer = null
-
-async function copyLink() {
-  try {
-    await navigator.clipboard.writeText(ownLink.value)
-  } catch {
-    // The browser refused (no permission, or the page isn't focused).
-    // Nothing was copied, so no check.
-    return
-  }
-
-  copied.value = true
-  clearTimeout(copiedTimer)
-  copiedTimer = setTimeout(() => { copied.value = false }, COPIED_FOR_MS)
-}
-
-onBeforeUnmount(() => clearTimeout(copiedTimer))
+const { copied, copy: copyLink } = useCopyLink(ownLink)
 
 // Saved in the browser for the Bookmarks page (stores/bookmarks). A repost
 // comes here as the tweet reposted, so that's the one kept.
