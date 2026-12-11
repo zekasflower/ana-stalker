@@ -18,7 +18,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       vue(),
       ui({
-        // The three icons that aren't Lucide's are built into the bundle from
+        // The icons that aren't Lucide's are built into the bundle from
         // the installed @iconify-json/game-icons, rather than fetched from
         // Iconify's API when a profile first shows them.
         icon: {
@@ -26,7 +26,8 @@ export default defineConfig(({ mode }) => {
             icons: [
               'game-icons:dagger-rose',
               'game-icons:cave-entrance',
-              'game-icons:potion-of-madness'
+              'game-icons:potion-of-madness',
+              'game-icons:mona-lisa'
             ]
           }
         },

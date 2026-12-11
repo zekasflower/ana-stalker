@@ -391,13 +391,21 @@ const tabsUi = {
             @update:model-value="leaveTweet"
           />
 
-          <!-- A plain muted link, like a tab that isn't selected, flush with
-               the tabs above it. -->
+          <!-- A plain link, flush with the tabs above it, in the text's own
+               color: muted, it read as one more tab that isn't selected. The
+               icon in front marks it as something to press. It is one of the
+               profile's own kind (the cave, the potion), at their size. On
+               hover it eases down to the muted color. -->
           <UButton
             variant="link"
             color="neutral"
             size="md"
-            class="max-md:order-3 max-md:mb-3 self-start p-0"
+            icon="game-icons:mona-lisa"
+            class="max-md:order-3 max-md:mb-3 self-start p-0 gap-x-1"
+            :ui="{
+              base: 'text-default hover:text-muted active:text-muted',
+              leadingIcon: 'size-4'
+            }"
             :disabled="mediaOpening || noMedia"
             @click="seeAllMedia"
           >
