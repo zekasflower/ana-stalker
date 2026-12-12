@@ -1,9 +1,14 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, defineAsyncComponent } from 'vue'
 import { useRoute } from 'vue-router'
 
 import { useBookmarksStore } from '@/stores/bookmarks'
 import { useTargetsStore } from '@/stores/targets'
+import { blocked } from '@/utils/blocked'
+
+// The 404 page's look, loaded only for a blocked device, as the route loads
+// it only for an unknown address.
+const BlockedPage = defineAsyncComponent(() => import('@/views/NotFoundPage.vue'))
 
 const route = useRoute()
 const targets = useTargetsStore()
@@ -11,9 +16,10 @@ const bookmarks = useBookmarksStore()
 
 // A link appears once there's something behind it, and goes again once that
 // has all been let go. Each also stays while its page is open, where what's
-// let go of stays on the page until it's left.
-const showsTargets = computed(() => targets.list.length > 0 || route.name === 'targets')
-const showsBookmarks = computed(() => bookmarks.list.length > 0 || route.name === 'bookmarks')
+// let go of stays on the page until it's left. A blocked device has none:
+// every page is the blocked one.
+const showsTargets = computed(() => !blocked && (targets.list.length > 0 || route.name === 'targets'))
+const showsBookmarks = computed(() => !blocked && (bookmarks.list.length > 0 || route.name === 'bookmarks'))
 
 // On a phone, a profile's tabs take the top of the screen once it has
 // scrolled away (TargetPage), so there the header leaves with the profile.
@@ -39,11 +45,11 @@ const leavesOnPhones = computed(() => route.name === 'target')
         right: 'flex-1'
       }"
     >
-      <!-- The homepage shows the logo large in the page, and the 404 page
-           its eyes, so not here too. -->
+      <!-- The homepage shows the logo large in the page, and the 404 and
+           blocked pages its eyes, so not here too. -->
       <template #left>
         <div>
-          <ULink v-if="route.path !== '/' && route.name !== 'not-found'" to="/" aria-label="Stalki">
+          <ULink v-if="!blocked && route.path !== '/' && route.name !== 'not-found'" to="/" aria-label="Stalki">
             <BaseLogo class="w-16 md:w-20 h-auto" />
           </ULink>
         </div>
@@ -74,7 +80,15 @@ const leavesOnPhones = computed(() => route.name === 'target')
       </template>
     </UHeader>
 
-    <RouterView />
+    <!-- In place of every page, so none that looks anything up is opened.
+         The address stays as it was typed. -->
+    <BlockedPage
+      v-if="blocked"
+      code="403"
+      line="Fuck Israel."
+      :back="false"
+    />
+    <RouterView v-else />
 
     <!-- Opened by whichever tweet's media is clicked (useMediaViewer). -->
     <MediaViewer />

@@ -2,7 +2,18 @@
   Any address the app doesn't know. The logo's eyes, cut flat, peek over the
   brush line from the homepage's field, with a word and the way back under
   them. The header leaves out its small logo here, as on the homepage.
+
+  Also the blocked page (utils/blocked.js), with its own code and line and no
+  way back, since every address leads here.
 -->
+<script setup>
+defineProps({
+  code: { type: String, default: '404' },
+  line: { type: String, default: 'Nobody here but us.' },
+  back: { type: Boolean, default: true },
+})
+</script>
+
 <template>
   <!-- In the middle of the screen: the room left under it matches the
        header above it. -->
@@ -31,15 +42,15 @@
     <div class="flex flex-col items-center gap-y-6 text-center">
       <div class="flex flex-col items-center gap-y-2">
         <p class="text-muted">
-          404
+          {{ code }}
         </p>
         <p class="text-3xl">
-          Nobody here but us.
+          {{ line }}
         </p>
       </div>
 
       <!-- Underlined in the accent, as Try again is. -->
-      <ULink to="/" class="text-primary underline">
+      <ULink v-if="back" to="/" class="text-primary underline">
         Back to stalking
       </ULink>
     </div>

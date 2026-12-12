@@ -1,5 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "routes": [
+    {
+      "src": "/(.*)",
+      "has": [{ "type": "header", "key": "x-vercel-ip-country", "value": { "eq": "IL" } }],
+      "mitigate": { "action": "deny" }
+    }
+  ],
   "rewrites": [
     { "source": "/api/twitter/:endpoint*", "destination": "/api/twitter?endpoint=:endpoint*" },
     { "source": "/((?!api/|_vercel/|assets/).*)", "destination": "/index.html" }
